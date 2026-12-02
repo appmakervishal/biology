@@ -2,7 +2,7 @@
   'use strict';
 
   const VALID_PASSWORDS = ['Myfriendsare10', 'ceoveride'];
-  const CACHE_NAME = 'bio-smartboard-v3';
+  const CACHE_NAME = 'bio-smartboard-v4';
   const RING_RADIUS = 24;
   const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -761,8 +761,8 @@
 
     try {
       const [qRes, aRes] = await Promise.all([
-        fetch('./questions.txt', { cache: forceNetwork ? 'reload' : 'default' }),
-        fetch('./answers.txt', { cache: forceNetwork ? 'reload' : 'default' }),
+        fetch('./questions.txt', { cache: forceNetwork ? 'reload' : 'no-cache' }),
+        fetch('./answers.txt', { cache: forceNetwork ? 'reload' : 'no-cache' }),
       ]);
 
       if (qRes.ok && aRes.ok) {
@@ -794,10 +794,26 @@
           }
         }
 
-        if (cachedQ !== qText || cachedA !== aText) {
+        const questionsChanged = cachedQ !== qText;
+        const answersChanged = cachedA !== aText;
+        if (questionsChanged || answersChanged) {
           renderedImageCache.clear();
         }
         hydrateDataset(qText, aText);
+        if (cachedA && answersChanged && dataset.questions.length > 0) {
+          state.questionRemainingSec = getAllocatedSecondsForQuestion(
+            dataset.questions[state.currentIndex]
+          );
+          state.bypassedEndTime = null;
+          saveState();
+          const totalMins = Math.round(dataset.totalRecommendedSeconds / 60);
+          const startMins = parseHHMMToMinutes(settings.startTime);
+          if (startMins !== null && totalMins > 0) {
+            const endMins = (startMins + totalMins) % (24 * 60);
+            settings.endTime = `${pad2(Math.floor(endMins / 60))}:${pad2(endMins % 60)}`;
+            saveSettings();
+          }
+        }
         renderAll();
         updateCacheStatusText();
         return true;
@@ -839,7 +855,7 @@
       return Math.max(30, Math.round((Number(settings.standardDurationMin) || 3) * 60));
     }
     const offsetSec = Math.round((Number(settings.answersOffsetMin) || 0) * 60);
-    return Math.max(30, q.recommendedSeconds + offsetSec);
+    return Math.max(15, q.recommendedSeconds + offsetSec);
   }
 
   function ensureCurrentTimerInitialized() {
@@ -1033,7 +1049,7 @@
     if (!state.answersUnlocked || dataset.questions.length === 0) return;
 
     const totalMins = (dataset.totalRecommendedSeconds / 60).toFixed(1);
-    el.answersSummaryMeta.textContent = `${dataset.questions.length} Sheets · ${dataset.totalRecommendedSeconds}s (${totalMins} min) Recommended Time`;
+    el.answersSummaryMeta.textContent = `${dataset.questions.length} Sheets · ${dataset.totalRecommendedSeconds.toLocaleString()}s (${totalMins} min) Recommended Time`;
 
     el.btnAnsModeCards.classList.toggle('active', state.answerViewMode === 'cards');
     el.btnAnsModeGrid.classList.toggle('active', state.answerViewMode === 'grid');
