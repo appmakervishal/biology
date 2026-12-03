@@ -81,6 +81,15 @@
 
           <button
             type="button"
+            id="btn-sync-account"
+            class="hud-btn"
+            title="Connect device to Firebase real-time sync (Google Sign-In)"
+          >
+            <span id="sync-btn-label">Sync: Sign In</span>
+          </button>
+
+          <button
+            type="button"
             id="btn-fullscreen"
             class="hud-btn"
             title="Toggle Fullscreen Smart-Board Mode"
@@ -665,6 +674,421 @@
       </div>
     </div>
 
+    <!-- Floating Speech Announcement Toast -->
+    <div id="speech-toast" class="speech-toast hidden" role="status" aria-live="polite">
+      <span class="speech-toast-dot" aria-hidden="true"></span>
+      <span id="speech-toast-text">Announcement</span>
+    </div>
+
+    <!-- Compact Device Number & Firebase Sync Popover -->
+    <div id="sync-popover" class="sync-popover hidden" role="dialog" aria-label="Device Sync Settings">
+      <div class="sync-pop-head">
+        <span id="sync-pop-email" class="sync-pop-email">Signed in</span>
+        <button type="button" id="btn-sync-pop-close" class="admin-mini-btn" aria-label="Close">×</button>
+      </div>
+      <form id="sync-pop-form" class="sync-pop-form">
+        <label class="admin-inline-label" for="sync-pop-devnum">Device #</label>
+        <input
+          type="number"
+          id="sync-pop-devnum"
+          class="admin-input admin-num-input tabular-nums"
+          min="1"
+          max="999"
+          value="1"
+        />
+        <button type="submit" class="admin-mini-btn admin-mini-accent">Save</button>
+      </form>
+      <div class="sync-pop-presets">
+        <button type="button" class="admin-mini-btn sync-quick-num" data-num="1">Set Device 1</button>
+        <button type="button" class="admin-mini-btn sync-quick-num" data-num="2">Set Device 2</button>
+        <button type="button" id="btn-sync-signout" class="admin-mini-btn admin-mini-danger">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- Floating Movable Round Admin Button (Visible after Myfriendsare10 unlock) -->
+    <button
+      type="button"
+      id="admin-float-orb"
+      class="admin-float-orb hidden"
+      title="Admin Control Panel (Drag anywhere to move, tap to open)"
+      aria-label="Open Floating Admin Control Panel"
+    >
+      <svg
+        class="admin-orb-icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.4 1.13H21a2 2 0 1 1 0 4h-.09c-.63.11-1.14.53-1.51 1.13Z" />
+      </svg>
+      <span id="admin-orb-badge" class="admin-orb-badge tabular-nums">1</span>
+    </button>
+
+    <!-- Small Movable Admin Control Box -->
+    <aside
+      id="admin-float-box"
+      class="admin-float-box hidden"
+      aria-label="Floating Admin Control Box"
+    >
+      <div id="admin-box-drag-handle" class="admin-box-header" title="Drag to move anywhere">
+        <div class="admin-box-title-wrap">
+          <span class="admin-drag-grip" aria-hidden="true">⋮⋮</span>
+          <div>
+            <div class="admin-box-title">Admin Control</div>
+            <div id="admin-box-subtitle" class="admin-box-sub tabular-nums">
+              This: Device 1 · Local
+            </div>
+          </div>
+        </div>
+        <div class="admin-box-head-actions">
+          <button
+            type="button"
+            id="btn-admin-toggle-watch"
+            class="admin-mini-btn"
+            title="Open Smartwatch Screen View"
+          >
+            Watch
+          </button>
+          <button
+            type="button"
+            id="btn-admin-close-box"
+            class="admin-mini-btn"
+            title="Minimize to Floating Orb"
+            aria-label="Minimize Admin Box"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+
+      <!-- Firebase Auth Bar when not connected -->
+      <div id="admin-auth-banner" class="admin-auth-banner">
+        <span id="admin-auth-banner-text">Connect Firebase to regulate devices</span>
+        <button type="button" id="btn-admin-google-signin" class="admin-mini-btn admin-mini-accent">
+          Google Sign-In
+        </button>
+      </div>
+
+      <!-- Compact Tabs -->
+      <div class="admin-tabs" role="tablist">
+        <button type="button" id="tab-btn-speak" class="admin-tab-btn active" role="tab">
+          Speak
+        </button>
+        <button type="button" id="tab-btn-devices" class="admin-tab-btn" role="tab">
+          Devices
+        </button>
+        <button type="button" id="tab-btn-settings" class="admin-tab-btn" role="tab">
+          Settings
+        </button>
+      </div>
+
+      <div class="admin-box-body">
+        <!-- TAB 1: WEB SPEECH API -->
+        <div id="admin-tab-speak" class="admin-tab-pane">
+          <div class="admin-row-inline">
+            <label class="admin-inline-label" for="speech-target-select">Voice Target</label>
+            <select id="speech-target-select" class="admin-select">
+              <option value="all">Current + All Active Devices</option>
+              <option value="current">Current Device Only</option>
+              <option value="others">Other Active Devices Only</option>
+            </select>
+          </div>
+
+          <div class="speech-grid">
+            <button type="button" class="speech-preset-btn" data-speech="be quiet">
+              Be quiet
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="stop discussion">
+              Stop discussion
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="start the test">
+              Start the test
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="wait a minute">
+              Wait a minute
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="mam!">
+              Mam!
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="call Vishal">
+              Call Vishal
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="call sir">
+              Call Sir
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="sir pls come here">
+              Sir pls come here
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="quick up">
+              Quick up
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="stop writing">
+              Stop writing
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="do cross correction">
+              Do cross correction
+            </button>
+            <button type="button" class="speech-preset-btn" data-speech="submit the paper">
+              Submit the paper
+            </button>
+          </div>
+
+          <form id="admin-speech-form" class="admin-speech-form">
+            <input
+              type="text"
+              id="admin-speech-input"
+              class="admin-input"
+              maxlength="280"
+              placeholder="Type any dynamic sentence..."
+              aria-label="Dynamic sentence to speak"
+            />
+            <button type="submit" class="admin-mini-btn admin-mini-accent">Speak</button>
+            <button type="button" id="btn-stop-speech" class="admin-mini-btn" title="Stop audio">
+              Stop
+            </button>
+          </form>
+        </div>
+
+        <!-- TAB 2: DEVICES & QUESTION / LOCK REGULATION -->
+        <div id="admin-tab-devices" class="admin-tab-pane hidden">
+          <div class="admin-control-card">
+            <div class="admin-row-inline">
+              <label class="admin-inline-label" for="device-target-select">Target</label>
+              <select id="device-target-select" class="admin-select">
+                <option value="all_others">All Other Devices</option>
+                <option value="num:1">Device 1</option>
+                <option value="num:2">Device 2</option>
+              </select>
+            </div>
+
+            <div class="admin-row-inline">
+              <label class="admin-inline-label" for="admin-set-q-num">Set Q#</label>
+              <div class="admin-q-controls">
+                <input
+                  type="number"
+                  id="admin-set-q-num"
+                  class="admin-input admin-num-input tabular-nums"
+                  min="1"
+                  max="101"
+                  value="1"
+                />
+                <button type="button" id="btn-admin-set-q" class="admin-mini-btn admin-mini-accent">
+                  Set Q#
+                </button>
+                <button
+                  type="button"
+                  id="btn-admin-set-d1"
+                  class="admin-mini-btn"
+                  title="Send Q# to Device 1"
+                >
+                  →D1
+                </button>
+                <button
+                  type="button"
+                  id="btn-admin-set-d2"
+                  class="admin-mini-btn"
+                  title="Send Q# to Device 2"
+                >
+                  →D2
+                </button>
+              </div>
+            </div>
+
+            <div class="admin-btn-strip">
+              <button type="button" id="btn-admin-lock-target" class="admin-mini-btn admin-mini-danger">
+                Lock Target
+              </button>
+              <button type="button" id="btn-admin-unlock-target" class="admin-mini-btn">
+                Unlock Target
+              </button>
+              <button type="button" id="btn-admin-lock-others" class="admin-mini-btn admin-mini-danger">
+                Lock All Others
+              </button>
+              <button type="button" id="btn-admin-unlock-others" class="admin-mini-btn">
+                Unlock Others
+              </button>
+            </div>
+          </div>
+
+          <div id="admin-devices-list" class="admin-devices-list"></div>
+        </div>
+
+        <!-- TAB 3: CHANGE SETTINGS OF OTHER DEVICES -->
+        <div id="admin-tab-settings" class="admin-tab-pane hidden">
+          <div class="admin-row-inline">
+            <label class="admin-inline-label" for="settings-target-select">Target</label>
+            <select id="settings-target-select" class="admin-select">
+              <option value="all_others">All Other Active Devices</option>
+              <option value="num:1">Device 1</option>
+              <option value="num:2">Device 2</option>
+            </select>
+            <button type="button" id="btn-load-remote-settings" class="admin-mini-btn">
+              Load
+            </button>
+          </div>
+
+          <div class="admin-settings-grid">
+            <label class="admin-check-row">
+              <span>Auto-Forward</span>
+              <input type="checkbox" id="rem-auto-forward" checked />
+            </label>
+            <label class="admin-check-row">
+              <span>Presenter Nav Lock</span>
+              <input type="checkbox" id="rem-presenter-lock" />
+            </label>
+            <label class="admin-check-row">
+              <span>Timer Running</span>
+              <input type="checkbox" id="rem-timer-running" checked />
+            </label>
+            <label class="admin-check-row">
+              <span>Answers Unlocked</span>
+              <input type="checkbox" id="rem-answers-unlocked" />
+            </label>
+            <label class="admin-check-row">
+              <span>End-Time Auto-Lock</span>
+              <input type="checkbox" id="rem-end-lock" checked />
+            </label>
+
+            <div class="admin-two-col">
+              <label class="admin-field">
+                <span>Timer Mode</span>
+                <select id="rem-timer-mode" class="admin-select">
+                  <option value="answers">answers.txt</option>
+                  <option value="standard">Standard</option>
+                </select>
+              </label>
+              <label class="admin-field">
+                <span>Theme</span>
+                <select id="rem-theme" class="admin-select">
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              <label class="admin-field">
+                <span>Standard Min</span>
+                <input
+                  type="number"
+                  id="rem-std-min"
+                  class="admin-input tabular-nums"
+                  min="0.5"
+                  max="15"
+                  step="0.5"
+                  value="3"
+                />
+              </label>
+              <label class="admin-field">
+                <span>Offset Min</span>
+                <input
+                  type="number"
+                  id="rem-offset-min"
+                  class="admin-input tabular-nums"
+                  min="-1.5"
+                  max="5"
+                  step="0.5"
+                  value="0"
+                />
+              </label>
+              <label class="admin-field">
+                <span>Start Time</span>
+                <input type="time" id="rem-start-time" class="admin-input tabular-nums" />
+              </label>
+              <label class="admin-field">
+                <span>End Time</span>
+                <input type="time" id="rem-end-time" class="admin-input tabular-nums" />
+              </label>
+            </div>
+          </div>
+
+          <div class="admin-btn-strip">
+            <button
+              type="button"
+              id="btn-apply-remote-settings"
+              class="admin-mini-btn admin-mini-accent w-full"
+            >
+              Apply Settings to Target
+            </button>
+            <button type="button" id="btn-apply-remote-all" class="admin-mini-btn w-full">
+              Apply to All Other Devices
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Movable Smartwatch-Like Remote Screen Viewer -->
+    <aside
+      id="smartwatch-float"
+      class="smartwatch-float hidden"
+      aria-label="Smartwatch Device Screen View"
+    >
+      <div class="watch-lug watch-lug-top" aria-hidden="true"></div>
+      <div class="watch-case">
+        <div class="watch-crown" aria-hidden="true"></div>
+        <div class="watch-bezel">
+          <div id="watch-drag-handle" class="watch-topbar" title="Drag smartwatch view anywhere">
+            <div class="watch-title-group">
+              <span id="watch-live-dot" class="watch-dot"></span>
+              <span id="watch-device-label" class="watch-device-label tabular-nums">Dev 1</span>
+            </div>
+            <div id="watch-device-pills" class="watch-device-pills"></div>
+            <button
+              type="button"
+              id="btn-close-watch"
+              class="watch-close-btn"
+              title="Close Smartwatch View"
+              aria-label="Close Smartwatch View"
+            >
+              ×
+            </button>
+          </div>
+
+          <div id="watch-screen" class="watch-screen">
+            <div class="watch-meta-row tabular-nums">
+              <span id="watch-q-badge">Q01/101</span>
+              <span id="watch-timer-badge">01:25</span>
+              <span id="watch-state-badge">LIVE</span>
+            </div>
+
+            <div class="watch-preview-wrap">
+              <img
+                id="watch-slide-img"
+                class="watch-slide-img"
+                alt="Remote device screen preview"
+                draggable="false"
+              />
+              <div id="watch-overlay-state" class="watch-overlay-state hidden">LOCKED</div>
+            </div>
+
+            <div id="watch-section-label" class="watch-section-label">
+              Waiting for active device...
+            </div>
+          </div>
+
+          <div class="watch-actions">
+            <button type="button" id="btn-watch-prev" class="watch-act-btn" title="Previous Q">
+              ◀
+            </button>
+            <button type="button" id="btn-watch-next" class="watch-act-btn" title="Next Q">
+              ▶
+            </button>
+            <button type="button" id="btn-watch-lock" class="watch-act-btn watch-act-lock">
+              Lock
+            </button>
+            <button type="button" id="btn-watch-sync-me" class="watch-act-btn" title="Set to my Q#">
+              Match
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="watch-lug watch-lug-bottom" aria-hidden="true"></div>
+    </aside>
+
+    <script src="./firebase-sync.js" defer></script>
     <script src="./app.js" defer></script>
   </body>
 </html>

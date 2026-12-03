@@ -1,8 +1,9 @@
-const CACHE_NAME = 'bio-smartboard-v4';
+const CACHE_NAME = 'bio-smartboard-v5';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './firebase-sync.js',
   './app.js',
   './questions.txt',
   './answers.txt',

@@ -88,10 +88,24 @@
     bypassedEndTime: null,
   };
 
+  const ADMIN_ORB_PASSWORD = 'Myfriendsare10';
+
   let settings = loadJson(LS_KEYS.SETTINGS, defaultSettings);
   let state = loadJson(LS_KEYS.STATE, defaultSessionState);
   let adminSessionUnlocked = Boolean(settings.keepAdminUnlocked);
+  let adminOrbUnlocked =
+    sessionStorage.getItem('bio_admin_orb_unlocked') === '1' ||
+    Boolean(
+      settings.keepAdminUnlocked && localStorage.getItem('bio_admin_orb_persisted') === '1'
+    );
   let pendingAdminAction = null;
+  let activeAdminTab = 'speak';
+  let watchedDeviceId = null;
+  let localBroadcastChannel = null;
+  let remoteDevicesList = [];
+  let localTabDevicesMap = new Map();
+  let lastAckCommandId = '';
+  let lastPublishAt = 0;
 
   let dataset = {
     questions: [],
@@ -222,6 +236,84 @@
     btnResyncFiles: document.getElementById('btn-resync-files'),
     btnPrerenderAll: document.getElementById('btn-prerender-all'),
     btnOpenAnswersAdmin: document.getElementById('btn-open-answers-admin'),
+
+    btnSyncAccount: document.getElementById('btn-sync-account'),
+    syncBtnLabel: document.getElementById('sync-btn-label'),
+    speechToast: document.getElementById('speech-toast'),
+    speechToastText: document.getElementById('speech-toast-text'),
+    syncPopover: document.getElementById('sync-popover'),
+    syncPopEmail: document.getElementById('sync-pop-email'),
+    btnSyncPopClose: document.getElementById('btn-sync-pop-close'),
+    syncPopForm: document.getElementById('sync-pop-form'),
+    syncPopDevnum: document.getElementById('sync-pop-devnum'),
+    btnSyncSignout: document.getElementById('btn-sync-signout'),
+
+    adminFloatOrb: document.getElementById('admin-float-orb'),
+    adminOrbBadge: document.getElementById('admin-orb-badge'),
+    adminFloatBox: document.getElementById('admin-float-box'),
+    adminBoxDragHandle: document.getElementById('admin-box-drag-handle'),
+    adminBoxSubtitle: document.getElementById('admin-box-subtitle'),
+    btnAdminToggleWatch: document.getElementById('btn-admin-toggle-watch'),
+    btnAdminCloseBox: document.getElementById('btn-admin-close-box'),
+    adminAuthBanner: document.getElementById('admin-auth-banner'),
+    adminAuthBannerText: document.getElementById('admin-auth-banner-text'),
+    btnAdminGoogleSignin: document.getElementById('btn-admin-google-signin'),
+
+    tabBtnSpeak: document.getElementById('tab-btn-speak'),
+    tabBtnDevices: document.getElementById('tab-btn-devices'),
+    tabBtnSettings: document.getElementById('tab-btn-settings'),
+    adminTabSpeak: document.getElementById('admin-tab-speak'),
+    adminTabDevices: document.getElementById('admin-tab-devices'),
+    adminTabSettings: document.getElementById('admin-tab-settings'),
+
+    speechTargetSelect: document.getElementById('speech-target-select'),
+    adminSpeechForm: document.getElementById('admin-speech-form'),
+    adminSpeechInput: document.getElementById('admin-speech-input'),
+    btnStopSpeech: document.getElementById('btn-stop-speech'),
+
+    deviceTargetSelect: document.getElementById('device-target-select'),
+    adminSetQNum: document.getElementById('admin-set-q-num'),
+    btnAdminSetQ: document.getElementById('btn-admin-set-q'),
+    btnAdminSetD1: document.getElementById('btn-admin-set-d1'),
+    btnAdminSetD2: document.getElementById('btn-admin-set-d2'),
+    btnAdminLockTarget: document.getElementById('btn-admin-lock-target'),
+    btnAdminUnlockTarget: document.getElementById('btn-admin-unlock-target'),
+    btnAdminLockOthers: document.getElementById('btn-admin-lock-others'),
+    btnAdminUnlockOthers: document.getElementById('btn-admin-unlock-others'),
+    adminDevicesList: document.getElementById('admin-devices-list'),
+
+    settingsTargetSelect: document.getElementById('settings-target-select'),
+    btnLoadRemoteSettings: document.getElementById('btn-load-remote-settings'),
+    remAutoForward: document.getElementById('rem-auto-forward'),
+    remPresenterLock: document.getElementById('rem-presenter-lock'),
+    remTimerRunning: document.getElementById('rem-timer-running'),
+    remAnswersUnlocked: document.getElementById('rem-answers-unlocked'),
+    remEndLock: document.getElementById('rem-end-lock'),
+    remTimerMode: document.getElementById('rem-timer-mode'),
+    remTheme: document.getElementById('rem-theme'),
+    remStdMin: document.getElementById('rem-std-min'),
+    remOffsetMin: document.getElementById('rem-offset-min'),
+    remStartTime: document.getElementById('rem-start-time'),
+    remEndTime: document.getElementById('rem-end-time'),
+    btnApplyRemoteSettings: document.getElementById('btn-apply-remote-settings'),
+    btnApplyRemoteAll: document.getElementById('btn-apply-remote-all'),
+
+    smartwatchFloat: document.getElementById('smartwatch-float'),
+    watchDragHandle: document.getElementById('watch-drag-handle'),
+    watchLiveDot: document.getElementById('watch-live-dot'),
+    watchDeviceLabel: document.getElementById('watch-device-label'),
+    watchDevicePills: document.getElementById('watch-device-pills'),
+    btnCloseWatch: document.getElementById('btn-close-watch'),
+    watchQBadge: document.getElementById('watch-q-badge'),
+    watchTimerBadge: document.getElementById('watch-timer-badge'),
+    watchStateBadge: document.getElementById('watch-state-badge'),
+    watchSlideImg: document.getElementById('watch-slide-img'),
+    watchOverlayState: document.getElementById('watch-overlay-state'),
+    watchSectionLabel: document.getElementById('watch-section-label'),
+    btnWatchPrev: document.getElementById('btn-watch-prev'),
+    btnWatchNext: document.getElementById('btn-watch-next'),
+    btnWatchLock: document.getElementById('btn-watch-lock'),
+    btnWatchSyncMe: document.getElementById('btn-watch-sync-me'),
   };
 
   function loadJson(key, fallback) {
@@ -955,6 +1047,9 @@
 
     el.timerToggleLabel.textContent = state.timerRunning ? 'Pause' : 'Resume';
     el.fullscreenLabel.textContent = document.fullscreenElement ? 'Exit Full' : 'Full';
+
+    renderSyncStatusHud();
+    renderAdminOrbVisibility();
   }
 
   function renderRing() {
@@ -1376,6 +1471,13 @@
         }
       }
     }
+
+    if (now.getSeconds() % 6 === 0 || Date.now() - lastPublishAt > 6000) {
+      publishLiveDeviceState();
+    }
+    if (!el.smartwatchFloat.classList.contains('hidden')) {
+      renderWatchViewer();
+    }
   }
 
   function bindPasswordToggle(btn, input) {
@@ -1457,8 +1559,12 @@
     el.btnPresenterToggle.addEventListener('click', () => {
       if (isPresenterUnlocked()) {
         adminSessionUnlocked = false;
+        adminOrbUnlocked = false;
+        sessionStorage.removeItem('bio_admin_orb_unlocked');
+        localStorage.removeItem('bio_admin_orb_persisted');
         settings.keepAdminUnlocked = false;
         saveSettings();
+        hideAdminFloatingPanels();
         renderHud();
         renderProgressStrip();
       } else {
@@ -1470,6 +1576,26 @@
           'Unlock Presenter Mode',
           'Enter a presenter password to unlock Settings, Jump Grid, and Pause/Resume.'
         );
+      }
+    });
+
+    el.btnSyncAccount.addEventListener('click', async () => {
+      const fb = window.BioFirebaseSync;
+      if (!fb) return;
+      const user = fb.getCurrentUser();
+      if (!user) {
+        try {
+          await fb.signInWithGoogle();
+        } catch {
+          // user closed popup
+        }
+      } else {
+        const opening = el.syncPopover.classList.contains('hidden');
+        if (opening) {
+          el.syncPopEmail.textContent = user.email || 'Synced';
+          el.syncPopDevnum.value = String(fb.getDeviceNumber());
+        }
+        el.syncPopover.classList.toggle('hidden', !opening);
       }
     });
 
@@ -1615,12 +1741,9 @@
     });
     el.gateForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (isValidPassword(el.gatePasswordInput.value)) {
-        adminSessionUnlocked = true;
-        if (el.gateKeepUnlocked.checked) {
-          settings.keepAdminUnlocked = true;
-          saveSettings();
-        }
+      const entered = el.gatePasswordInput.value;
+      if (isValidPassword(entered)) {
+        activatePasswordUnlock(entered, el.gateKeepUnlocked.checked);
         state.answersUnlocked = true;
         state.view = 'answers';
         el.gateError.classList.add('hidden');
@@ -1693,14 +1816,11 @@
     bindPasswordToggle(el.btnLockToggleVis, el.lockPasswordInput);
     el.lockForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (isValidPassword(el.lockPasswordInput.value)) {
+      const entered = el.lockPasswordInput.value;
+      if (isValidPassword(entered)) {
         state.boardLocked = false;
         state.bypassedEndTime = settings.endTime;
-        adminSessionUnlocked = true;
-        if (el.lockKeepUnlocked.checked) {
-          settings.keepAdminUnlocked = true;
-          saveSettings();
-        }
+        activatePasswordUnlock(entered, el.lockKeepUnlocked.checked);
         el.lockError.classList.add('hidden');
         el.lockPasswordInput.value = '';
         saveState();
@@ -1721,12 +1841,9 @@
     });
     el.authForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (isValidPassword(el.authPasswordInput.value)) {
-        adminSessionUnlocked = true;
-        if (el.authKeepUnlocked.checked) {
-          settings.keepAdminUnlocked = true;
-          saveSettings();
-        }
+      const entered = el.authPasswordInput.value;
+      if (isValidPassword(entered)) {
+        activatePasswordUnlock(entered, el.authKeepUnlocked.checked);
         el.authError.classList.add('hidden');
         el.authModal.classList.add('hidden');
         renderHud();
@@ -1751,8 +1868,12 @@
     el.btnLockNow.addEventListener('click', () => {
       state.boardLocked = true;
       adminSessionUnlocked = false;
+      adminOrbUnlocked = false;
+      sessionStorage.removeItem('bio_admin_orb_unlocked');
+      localStorage.removeItem('bio_admin_orb_persisted');
       settings.keepAdminUnlocked = false;
       saveSettings();
+      hideAdminFloatingPanels();
       el.settingsModal.classList.add('hidden');
       saveState();
       renderHud();
@@ -1944,7 +2065,1000 @@
       closeSettings();
       renderStageVisibility();
     });
+
+    bindAdminFloatingControls();
   }
+
+  // =========================================================================
+  // ADMIN FLOATING ORB, MOVABLE CONTROL BOX, SPEECH, FIREBASE & SMARTWATCH
+  // =========================================================================
+  function activatePasswordUnlock(rawPassword, keepUnlocked) {
+    adminSessionUnlocked = true;
+    const isOrbPwd = String(rawPassword || '').trim() === ADMIN_ORB_PASSWORD;
+    if (isOrbPwd) {
+      adminOrbUnlocked = true;
+      sessionStorage.setItem('bio_admin_orb_unlocked', '1');
+    }
+    if (keepUnlocked) {
+      settings.keepAdminUnlocked = true;
+      saveSettings();
+      if (isOrbPwd) {
+        localStorage.setItem('bio_admin_orb_persisted', '1');
+      }
+    }
+    renderAdminOrbVisibility();
+  }
+
+  function hideAdminFloatingPanels() {
+    el.adminFloatOrb?.classList.add('hidden');
+    el.adminFloatBox?.classList.add('hidden');
+    el.smartwatchFloat?.classList.add('hidden');
+  }
+
+  function renderAdminOrbVisibility() {
+    if (!el.adminFloatOrb) return;
+    const show = Boolean(adminOrbUnlocked && !state.boardLocked);
+    el.adminFloatOrb.classList.toggle('hidden', !show);
+    if (!show) {
+      el.adminFloatBox?.classList.add('hidden');
+      el.smartwatchFloat?.classList.add('hidden');
+    }
+    const devices = getCombinedDevicesList();
+    const activeCount = devices.filter((d) => isDeviceActive(d)).length || 1;
+    if (el.adminOrbBadge) {
+      el.adminOrbBadge.textContent = String(activeCount);
+    }
+  }
+
+  async function applyLocalDeviceNumber(nextNum) {
+    const n = Math.max(1, Math.min(999, Math.round(Number(nextNum) || 1)));
+    setMyDeviceNumberLocal(n);
+    const fb = window.BioFirebaseSync;
+    if (fb?.getCurrentUser()?.emailVerified) {
+      await fb.assignDeviceNumber(fb.myDeviceId, n).catch(() => {});
+    }
+    publishLiveDeviceState(true);
+    renderSyncStatusHud();
+    renderAdminDevicesUI();
+  }
+
+  function getMyDeviceId() {
+    if (window.BioFirebaseSync?.myDeviceId) return window.BioFirebaseSync.myDeviceId;
+    let id = sessionStorage.getItem('bio_tab_device_id_v1');
+    if (!id) {
+      id = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem('bio_tab_device_id_v1', id);
+    }
+    return id;
+  }
+
+  function getMyDeviceNumber() {
+    if (window.BioFirebaseSync) return window.BioFirebaseSync.getDeviceNumber();
+    const n = Number(sessionStorage.getItem('bio_tab_device_num_v1'));
+    return Number.isInteger(n) && n >= 1 ? n : 1;
+  }
+
+  function setMyDeviceNumberLocal(num) {
+    const n = Math.max(1, Math.min(999, Math.round(Number(num) || 1)));
+    sessionStorage.setItem('bio_tab_device_num_v1', String(n));
+    window.BioFirebaseSync?.setLocalDeviceNumber(n);
+    return n;
+  }
+
+  function getCurrentDeviceSnapshot() {
+    const q = dataset.questions[state.currentIndex];
+    const myNum = getMyDeviceNumber();
+    return {
+      deviceId: getMyDeviceId(),
+      deviceNumber: myNum,
+      deviceName: `Device ${myNum}`,
+      status: 'online',
+      currentQuestionIndex: state.currentIndex,
+      currentQuestionNumber: state.currentIndex + 1,
+      currentView: state.view,
+      questionSection: q ? `${q.section} [${q.sectionIndex}/${q.sectionTotal}]` : 'Biology',
+      timerRemainingSec: Math.max(0, Math.round(state.questionRemainingSec || 0)),
+      timerRunning: Boolean(state.timerRunning),
+      boardLocked: Boolean(state.boardLocked),
+      answersUnlocked: Boolean(state.answersUnlocked),
+      theme: settings.theme,
+      zoom: Number(settings.zoom) || 1,
+      lastAckCommandId: lastAckCommandId,
+      localUpdatedAtMs: Date.now(),
+      settingsSnapshot: {
+        autoForward: Boolean(settings.autoForward),
+        timerMode: settings.timerMode,
+        standardDurationMin: Number(settings.standardDurationMin) || 3,
+        answersOffsetMin: Number(settings.answersOffsetMin) || 0,
+        startTime: settings.startTime,
+        endTime: settings.endTime,
+        endLockEnabled: Boolean(settings.endLockEnabled),
+        presenterLock: Boolean(settings.presenterLock),
+        theme: settings.theme,
+        answersUnlocked: Boolean(state.answersUnlocked),
+        timerRunning: Boolean(state.timerRunning),
+      },
+    };
+  }
+
+  function isDeviceActive(dev) {
+    if (!dev || dev.status === 'offline') return false;
+    if (dev.deviceId === getMyDeviceId()) return true;
+    const ms =
+      typeof dev.lastSeenAt?.toMillis === 'function'
+        ? dev.lastSeenAt.toMillis()
+        : dev.localUpdatedAtMs || Date.now();
+    return Date.now() - ms < 60000;
+  }
+
+  function getCombinedDevicesList() {
+    const map = new Map();
+    const selfSnap = getCurrentDeviceSnapshot();
+    map.set(selfSnap.deviceId, selfSnap);
+
+    for (const [id, d] of localTabDevicesMap.entries()) {
+      if (Date.now() - (d.localUpdatedAtMs || 0) < 45000) {
+        map.set(id, d);
+      }
+    }
+
+    for (const d of remoteDevicesList) {
+      if (d.deviceId === selfSnap.deviceId) {
+        map.set(d.deviceId, { ...d, ...selfSnap });
+      } else {
+        map.set(d.deviceId, d);
+      }
+    }
+
+    return Array.from(map.values()).sort(
+      (a, b) => (a.deviceNumber || 999) - (b.deviceNumber || 999)
+    );
+  }
+
+  let toastTimer = null;
+  function showSpeechToast(text) {
+    if (!el.speechToast || !el.speechToastText) return;
+    el.speechToastText.textContent = `Voice: "${text}"`;
+    el.speechToast.classList.remove('hidden');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      el.speechToast.classList.add('hidden');
+    }, 4200);
+  }
+
+  function speakTextLocally(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    showSpeechToast(clean);
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.rate = 0.96;
+      utter.pitch = 1.0;
+      utter.volume = 1.0;
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      const preferred =
+        voices.find((v) => /en-IN/i.test(v.lang)) ||
+        voices.find((v) => /^en/i.test(v.lang));
+      if (preferred) utter.voice = preferred;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech synthesis autoplay restriction
+    }
+  }
+
+  function applyIncomingRemoteCommand(cmd) {
+    if (!cmd) return;
+    if (cmd.commandId) {
+      lastAckCommandId = cmd.commandId;
+    }
+
+    if (cmd.type === 'speak' && cmd.text) {
+      speakTextLocally(cmd.text);
+      return;
+    }
+
+    if (cmd.type === 'setQuestion' && typeof cmd.questionIndex === 'number') {
+      goToQuestion(cmd.questionIndex);
+      publishLiveDeviceState(true);
+      return;
+    }
+
+    if (cmd.type === 'setLock') {
+      state.boardLocked = Boolean(cmd.locked);
+      if (!state.boardLocked) {
+        state.bypassedEndTime = settings.endTime;
+      }
+      saveState();
+      renderHud();
+      renderStageVisibility();
+      publishLiveDeviceState(true);
+      return;
+    }
+
+    if (cmd.type === 'setSettings' && cmd.settings) {
+      const s = cmd.settings;
+      const prevMode = settings.timerMode;
+      const prevStd = settings.standardDurationMin;
+      const prevOff = settings.answersOffsetMin;
+
+      settings.autoForward = Boolean(s.autoForward);
+      settings.timerMode = s.timerMode === 'standard' ? 'standard' : 'answers';
+      settings.standardDurationMin = Number(s.standardDurationMin) || 3;
+      settings.answersOffsetMin = Number(s.answersOffsetMin) || 0;
+      if (s.startTime) settings.startTime = s.startTime;
+      if (s.endTime) {
+        settings.endTime = s.endTime;
+        state.bypassedEndTime = null;
+      }
+      settings.endLockEnabled = Boolean(s.endLockEnabled);
+      settings.presenterLock = Boolean(s.presenterLock);
+      settings.theme = s.theme === 'dark' ? 'dark' : 'light';
+      saveSettings();
+
+      state.answersUnlocked = Boolean(s.answersUnlocked);
+      state.timerRunning = Boolean(s.timerRunning);
+      if (
+        prevMode !== settings.timerMode ||
+        prevStd !== settings.standardDurationMin ||
+        prevOff !== settings.answersOffsetMin
+      ) {
+        state.questionRemainingSec = getAllocatedSecondsForQuestion(
+          dataset.questions[state.currentIndex]
+        );
+      }
+      saveState();
+      renderAll();
+      publishLiveDeviceState(true);
+    }
+  }
+
+  function broadcastLocalMessage(msg) {
+    try {
+      localBroadcastChannel?.postMessage({
+        ...msg,
+        senderId: getMyDeviceId(),
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  function publishLiveDeviceState(force = false) {
+    const snap = getCurrentDeviceSnapshot();
+    const now = Date.now();
+    if (!force && now - lastPublishAt < 800) return;
+    lastPublishAt = now;
+
+    broadcastLocalMessage({ type: 'presence', device: snap });
+
+    const fb = window.BioFirebaseSync;
+    if (fb && fb.getCurrentUser()?.emailVerified) {
+      fb.publishState(snap).catch(() => {});
+    }
+  }
+
+  function resolveTargetDevices(targetValue) {
+    const myId = getMyDeviceId();
+    const all = getCombinedDevicesList();
+    if (targetValue === 'all') return all;
+    if (targetValue === 'current') return all.filter((d) => d.deviceId === myId);
+    if (targetValue === 'others' || targetValue === 'all_others') {
+      return all.filter((d) => d.deviceId !== myId);
+    }
+    if (targetValue.startsWith('num:')) {
+      const num = Number(targetValue.slice(4));
+      return all.filter((d) => d.deviceNumber === num);
+    }
+    if (targetValue.startsWith('id:')) {
+      const id = targetValue.slice(3);
+      return all.filter((d) => d.deviceId === id);
+    }
+    return [];
+  }
+
+  async function dispatchSpeechCommand(text, targetValue) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const targets = resolveTargetDevices(targetValue);
+    const myId = getMyDeviceId();
+    const cmdId = `sp_${Date.now().toString(36)}`;
+
+    for (const dev of targets) {
+      if (dev.deviceId === myId) {
+        speakTextLocally(clean);
+      } else {
+        broadcastLocalMessage({
+          type: 'command',
+          targetId: dev.deviceId,
+          command: { type: 'speak', text: clean, commandId: cmdId },
+        });
+        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+          window.BioFirebaseSync.sendRemoteSpeech(dev.deviceId, clean).catch(() => {});
+        }
+      }
+    }
+  }
+
+  async function dispatchQuestionToTargets(targetValue, qNumber) {
+    const total = dataset.questions.length || 101;
+    const qIdx = Math.max(0, Math.min(total - 1, Math.round(Number(qNumber) || 1) - 1));
+    const targets = resolveTargetDevices(targetValue);
+    const myId = getMyDeviceId();
+    const cmdId = `q_${Date.now().toString(36)}`;
+
+    for (const dev of targets) {
+      if (dev.deviceId === myId) {
+        goToQuestion(qIdx);
+      } else {
+        broadcastLocalMessage({
+          type: 'command',
+          targetId: dev.deviceId,
+          command: { type: 'setQuestion', questionIndex: qIdx, commandId: cmdId },
+        });
+        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+          window.BioFirebaseSync.sendRemoteQuestion(dev.deviceId, qIdx).catch(() => {});
+        }
+      }
+    }
+  }
+
+  async function dispatchLockToTargets(targetValue, locked) {
+    const targets = resolveTargetDevices(targetValue);
+    const myId = getMyDeviceId();
+    const cmdId = `lk_${Date.now().toString(36)}`;
+
+    for (const dev of targets) {
+      if (dev.deviceId === myId) {
+        applyIncomingRemoteCommand({ type: 'setLock', locked, commandId: cmdId });
+      } else {
+        broadcastLocalMessage({
+          type: 'command',
+          targetId: dev.deviceId,
+          command: { type: 'setLock', locked: Boolean(locked), commandId: cmdId },
+        });
+        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+          window.BioFirebaseSync.sendRemoteLock(dev.deviceId, locked).catch(() => {});
+        }
+      }
+    }
+  }
+
+  function readRemoteSettingsForm() {
+    return {
+      autoForward: Boolean(el.remAutoForward.checked),
+      timerMode: el.remTimerMode.value === 'standard' ? 'standard' : 'answers',
+      standardDurationMin: Math.max(0.5, Math.min(15, Number(el.remStdMin.value) || 3)),
+      answersOffsetMin: Math.max(-1.5, Math.min(5, Number(el.remOffsetMin.value) || 0)),
+      startTime: el.remStartTime.value || settings.startTime,
+      endTime: el.remEndTime.value || settings.endTime,
+      endLockEnabled: Boolean(el.remEndLock.checked),
+      presenterLock: Boolean(el.remPresenterLock.checked),
+      theme: el.remTheme.value === 'dark' ? 'dark' : 'light',
+      answersUnlocked: Boolean(el.remAnswersUnlocked.checked),
+      timerRunning: Boolean(el.remTimerRunning.checked),
+    };
+  }
+
+  function populateRemoteSettingsForm(s) {
+    if (!s) return;
+    el.remAutoForward.checked = Boolean(s.autoForward);
+    el.remPresenterLock.checked = Boolean(s.presenterLock);
+    el.remTimerRunning.checked = Boolean(s.timerRunning);
+    el.remAnswersUnlocked.checked = Boolean(s.answersUnlocked);
+    el.remEndLock.checked = Boolean(s.endLockEnabled);
+    el.remTimerMode.value = s.timerMode === 'standard' ? 'standard' : 'answers';
+    el.remTheme.value = s.theme === 'dark' ? 'dark' : 'light';
+    el.remStdMin.value = String(Number(s.standardDurationMin) || 3);
+    el.remOffsetMin.value = String(Number(s.answersOffsetMin) || 0);
+    el.remStartTime.value = s.startTime || settings.startTime;
+    el.remEndTime.value = s.endTime || settings.endTime;
+  }
+
+  async function dispatchSettingsToTargets(targetValue) {
+    const newSettings = readRemoteSettingsForm();
+    const targets = resolveTargetDevices(targetValue);
+    const myId = getMyDeviceId();
+    const cmdId = `st_${Date.now().toString(36)}`;
+
+    for (const dev of targets) {
+      if (dev.deviceId === myId) {
+        applyIncomingRemoteCommand({ type: 'setSettings', settings: newSettings, commandId: cmdId });
+      } else {
+        broadcastLocalMessage({
+          type: 'command',
+          targetId: dev.deviceId,
+          command: { type: 'setSettings', settings: newSettings, commandId: cmdId },
+        });
+        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+          window.BioFirebaseSync.sendRemoteSettings(dev.deviceId, newSettings).catch(() => {});
+        }
+      }
+    }
+  }
+
+  function renderSyncStatusHud() {
+    if (!el.btnSyncAccount || !el.syncBtnLabel) return;
+    const fb = window.BioFirebaseSync;
+    const user = fb?.getCurrentUser();
+    const devNum = getMyDeviceNumber();
+
+    if (user && user.emailVerified) {
+      el.syncBtnLabel.textContent = `Dev ${devNum} · Synced`;
+      el.btnSyncAccount.classList.add('hud-btn-active');
+      el.btnSyncAccount.title = `Connected as ${user.email} (Click to change Device #)`;
+    } else {
+      el.syncBtnLabel.textContent = 'Sync: Sign In';
+      el.btnSyncAccount.classList.remove('hud-btn-active');
+      el.btnSyncAccount.title = 'Sign in with Google to sync and regulate devices via Firebase';
+    }
+
+    if (el.adminBoxSubtitle) {
+      const modeLabel = user?.emailVerified ? `Firebase (${user.email})` : 'Local Tabs Only';
+      el.adminBoxSubtitle.textContent = `This: Device ${devNum} · ${modeLabel}`;
+    }
+
+    if (el.adminAuthBanner) {
+      if (user && user.emailVerified) {
+        if (user.isAdmin) {
+          el.adminAuthBanner.classList.add('hidden');
+        } else {
+          el.adminAuthBanner.classList.remove('hidden');
+          el.adminAuthBannerText.textContent = `Signed in as ${user.email} (Viewer)`;
+          el.btnAdminGoogleSignin.textContent = 'Switch Account';
+        }
+      } else {
+        el.adminAuthBanner.classList.remove('hidden');
+        el.adminAuthBannerText.textContent = 'Sign in with Google for Firebase multi-device sync';
+        el.btnAdminGoogleSignin.textContent = 'Google Sign-In';
+      }
+    }
+  }
+
+  function updateTargetDropdownOptions(devices) {
+    const myId = getMyDeviceId();
+    const fillSelect = (selectEl, baseOptions) => {
+      if (!selectEl) return;
+      const prev = selectEl.value;
+      const opts = [...baseOptions];
+      for (const dev of devices) {
+        const tag = dev.deviceId === myId ? ' (This)' : '';
+        opts.push({
+          value: `id:${dev.deviceId}`,
+          label: `Device ${dev.deviceNumber}${tag} — Q${pad2(dev.currentQuestionNumber || 1)}`,
+        });
+      }
+      selectEl.innerHTML = opts
+        .map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`)
+        .join('');
+      if (opts.some((o) => o.value === prev)) {
+        selectEl.value = prev;
+      }
+    };
+
+    fillSelect(el.speechTargetSelect, [
+      { value: 'all', label: 'Current + All Active Devices' },
+      { value: 'current', label: 'Current Device Only' },
+      { value: 'others', label: 'Other Active Devices Only' },
+    ]);
+
+    fillSelect(el.deviceTargetSelect, [
+      { value: 'all_others', label: 'All Other Active Devices' },
+      { value: 'num:1', label: 'Device 1' },
+      { value: 'num:2', label: 'Device 2' },
+    ]);
+
+    fillSelect(el.settingsTargetSelect, [
+      { value: 'all_others', label: 'All Other Active Devices' },
+      { value: 'num:1', label: 'Device 1' },
+      { value: 'num:2', label: 'Device 2' },
+    ]);
+  }
+
+  function renderAdminDevicesUI() {
+    const devices = getCombinedDevicesList();
+    const myId = getMyDeviceId();
+
+    renderAdminOrbVisibility();
+    updateTargetDropdownOptions(devices);
+
+    if (el.adminDevicesList) {
+      el.adminDevicesList.innerHTML = devices
+        .map((d) => {
+          const isSelf = d.deviceId === myId;
+          const active = isDeviceActive(d);
+          const lockLabel = d.boardLocked ? 'Unlock' : 'Lock';
+          const statusStr = !active
+            ? 'Offline'
+            : d.boardLocked
+              ? 'Locked'
+              : d.timerRunning
+                ? 'Running'
+                : 'Paused';
+          return `
+            <div class="admin-device-row ${isSelf ? 'is-self' : ''}" data-dev-id="${escapeHtml(d.deviceId)}">
+              <div class="admin-device-top">
+                <span class="admin-device-name tabular-nums">
+                  Device ${d.deviceNumber}${isSelf ? ' (This)' : ''}
+                </span>
+                <span class="admin-device-meta tabular-nums">
+                  Q${pad2(d.currentQuestionNumber || 1)} · ${formatMMSS(d.timerRemainingSec || 0)} · ${statusStr}
+                </span>
+              </div>
+              <div class="admin-device-actions">
+                <button type="button" class="admin-mini-btn btn-dev-watch" data-dev-id="${escapeHtml(d.deviceId)}">
+                  Watch
+                </button>
+                <button type="button" class="admin-mini-btn btn-dev-set-q" data-dev-id="${escapeHtml(d.deviceId)}">
+                  Set Q#
+                </button>
+                <button
+                  type="button"
+                  class="admin-mini-btn ${d.boardLocked ? '' : 'admin-mini-danger'} btn-dev-lock"
+                  data-dev-id="${escapeHtml(d.deviceId)}"
+                  data-locked="${d.boardLocked ? '1' : '0'}"
+                >
+                  ${lockLabel}
+                </button>
+                <input
+                  type="number"
+                  min="1"
+                  max="999"
+                  value="${d.deviceNumber}"
+                  class="admin-devnum-inline dev-num-input tabular-nums"
+                  data-dev-id="${escapeHtml(d.deviceId)}"
+                  aria-label="Device number for Device ${d.deviceNumber}"
+                  title="Change Device Number"
+                />
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      el.adminDevicesList.querySelectorAll('.btn-dev-watch').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          openWatchViewer(btn.getAttribute('data-dev-id'));
+        });
+      });
+      el.adminDevicesList.querySelectorAll('.btn-dev-set-q').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-dev-id');
+          dispatchQuestionToTargets(`id:${id}`, el.adminSetQNum.value);
+        });
+      });
+      el.adminDevicesList.querySelectorAll('.btn-dev-lock').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-dev-id');
+          const currentlyLocked = btn.getAttribute('data-locked') === '1';
+          dispatchLockToTargets(`id:${id}`, !currentlyLocked);
+        });
+      });
+      el.adminDevicesList.querySelectorAll('.dev-num-input').forEach((inputEl) => {
+        inputEl.addEventListener('change', async () => {
+          const id = inputEl.getAttribute('data-dev-id');
+          const parsed = Math.max(1, Math.min(999, Math.round(Number(inputEl.value) || 1)));
+          inputEl.value = String(parsed);
+          if (id === myId) {
+            await applyLocalDeviceNumber(parsed);
+          } else {
+            if (window.BioFirebaseSync?.getCurrentUser()?.emailVerified) {
+              await window.BioFirebaseSync.assignDeviceNumber(id, parsed).catch(() => {});
+            }
+            renderAdminDevicesUI();
+          }
+        });
+      });
+    }
+
+    if (!el.smartwatchFloat?.classList.contains('hidden')) {
+      renderWatchViewer();
+    }
+  }
+
+  function openWatchViewer(deviceId) {
+    const devices = getCombinedDevicesList();
+    const myId = getMyDeviceId();
+    const fallback = devices.find((d) => d.deviceId !== myId) || devices[0];
+    watchedDeviceId = deviceId || watchedDeviceId || fallback?.deviceId || myId;
+    el.smartwatchFloat.classList.remove('hidden');
+    clampElementToViewport(el.smartwatchFloat);
+    renderWatchViewer();
+  }
+
+  function renderWatchViewer() {
+    if (!el.smartwatchFloat || el.smartwatchFloat.classList.contains('hidden')) return;
+    const devices = getCombinedDevicesList();
+    if (devices.length === 0) return;
+
+    let target = devices.find((d) => d.deviceId === watchedDeviceId);
+    if (!target) {
+      target = devices.find((d) => d.deviceId !== getMyDeviceId()) || devices[0];
+      watchedDeviceId = target.deviceId;
+    }
+
+    el.watchDevicePills.innerHTML = devices
+      .map(
+        (d) =>
+          `<button type="button" class="watch-pill ${d.deviceId === target.deviceId ? 'active' : ''}" data-dev-id="${escapeHtml(d.deviceId)}">#${d.deviceNumber}</button>`
+      )
+      .join('');
+    el.watchDevicePills.querySelectorAll('.watch-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        watchedDeviceId = btn.getAttribute('data-dev-id');
+        renderWatchViewer();
+      });
+    });
+
+    const active = isDeviceActive(target);
+    el.watchLiveDot.classList.toggle('is-offline', !active);
+    el.watchDeviceLabel.textContent = `Dev ${target.deviceNumber}`;
+
+    const maxIdx = Math.max(0, dataset.questions.length - 1);
+    const qIdx = Math.max(0, Math.min(maxIdx, Number(target.currentQuestionIndex) || 0));
+    const total = dataset.questions.length || 101;
+    el.watchQBadge.textContent = `Q${pad2(qIdx + 1)}/${total}`;
+    el.watchTimerBadge.textContent = formatMMSS(target.timerRemainingSec || 0);
+    el.watchStateBadge.textContent = target.boardLocked
+      ? 'LOCKED'
+      : target.timerRunning
+        ? 'LIVE'
+        : 'PAUSED';
+    el.watchSectionLabel.textContent = target.questionSection || 'Biology';
+
+    const q = dataset.questions[qIdx];
+    if (q) {
+      const showAns = target.currentView === 'answers';
+      const watchTheme = target.theme || 'light';
+      const watchKey = `${q.number}_${showAns ? 1 : 0}_${watchTheme}`;
+      if (el.watchSlideImg.dataset.watchKey !== watchKey) {
+        el.watchSlideImg.dataset.watchKey = watchKey;
+        el.watchSlideImg.src = renderQuestionToImageUrl(q, showAns, watchTheme);
+      }
+    }
+
+    if (target.boardLocked) {
+      el.watchOverlayState.textContent = 'LOCKED';
+      el.watchOverlayState.classList.remove('hidden');
+    } else if (target.currentView === 'gate') {
+      el.watchOverlayState.textContent = 'PASSWORD GATE';
+      el.watchOverlayState.classList.remove('hidden');
+    } else {
+      el.watchOverlayState.classList.add('hidden');
+    }
+
+    el.btnWatchLock.textContent = target.boardLocked ? 'Unlock' : 'Lock';
+    el.btnWatchLock.classList.toggle('is-locked', Boolean(target.boardLocked));
+  }
+
+  function clampElementToViewport(elm) {
+    if (!elm || elm.classList.contains('hidden')) return;
+    const rect = elm.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+    if (elm.style.left) {
+      const left = Math.max(8, Math.min(maxLeft, parseFloat(elm.style.left) || 8));
+      const top = Math.max(8, Math.min(maxTop, parseFloat(elm.style.top) || 8));
+      elm.style.left = `${left}px`;
+      elm.style.top = `${top}px`;
+    }
+  }
+
+  function makeFloatingDraggable(elm, handleEl, storageKey, onTap) {
+    if (!elm || !handleEl) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (saved && typeof saved.left === 'number' && typeof saved.top === 'number') {
+        elm.style.left = `${saved.left}px`;
+        elm.style.top = `${saved.top}px`;
+        elm.style.right = 'auto';
+        elm.style.bottom = 'auto';
+      }
+    } catch {
+      // ignore
+    }
+
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    handleEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, input, select')) {
+        if (handleEl !== elm) return;
+      }
+      dragging = true;
+      moved = false;
+      const rect = elm.getBoundingClientRect();
+      origLeft = rect.left;
+      origTop = rect.top;
+      startX = e.clientX;
+      startY = e.clientY;
+      elm.style.left = `${origLeft}px`;
+      elm.style.top = `${origTop}px`;
+      elm.style.right = 'auto';
+      elm.style.bottom = 'auto';
+      handleEl.setPointerCapture?.(e.pointerId);
+    });
+
+    handleEl.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (!moved) return;
+      const rect = elm.getBoundingClientRect();
+      const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+      const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+      const nextLeft = Math.max(8, Math.min(maxLeft, origLeft + dx));
+      const nextTop = Math.max(8, Math.min(maxTop, origTop + dy));
+      elm.style.left = `${nextLeft}px`;
+      elm.style.top = `${nextTop}px`;
+    });
+
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      if (moved) {
+        try {
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({
+              left: parseFloat(elm.style.left) || 8,
+              top: parseFloat(elm.style.top) || 8,
+            })
+          );
+        } catch {
+          // ignore
+        }
+      } else if (onTap) {
+        onTap();
+      }
+    };
+
+    handleEl.addEventListener('pointerup', endDrag);
+    handleEl.addEventListener('pointercancel', endDrag);
+  }
+
+  function switchAdminTab(tabName) {
+    activeAdminTab = tabName;
+    el.tabBtnSpeak.classList.toggle('active', tabName === 'speak');
+    el.tabBtnDevices.classList.toggle('active', tabName === 'devices');
+    el.tabBtnSettings.classList.toggle('active', tabName === 'settings');
+
+    el.adminTabSpeak.classList.toggle('hidden', tabName !== 'speak');
+    el.adminTabDevices.classList.toggle('hidden', tabName !== 'devices');
+    el.adminTabSettings.classList.toggle('hidden', tabName !== 'settings');
+
+    if (tabName === 'devices') renderAdminDevicesUI();
+    if (tabName === 'settings') populateRemoteSettingsForm(settings);
+  }
+
+  function bindAdminFloatingControls() {
+    makeFloatingDraggable(el.adminFloatOrb, el.adminFloatOrb, 'bio_orb_pos_v1', () => {
+      const opening = el.adminFloatBox.classList.contains('hidden');
+      el.adminFloatBox.classList.toggle('hidden', !opening);
+      if (opening) {
+        clampElementToViewport(el.adminFloatBox);
+        renderAdminDevicesUI();
+        populateRemoteSettingsForm(settings);
+        renderSyncStatusHud();
+      }
+    });
+
+    makeFloatingDraggable(el.adminFloatBox, el.adminBoxDragHandle, 'bio_admin_box_pos_v1');
+    makeFloatingDraggable(el.smartwatchFloat, el.watchDragHandle, 'bio_watch_pos_v1');
+
+    window.addEventListener('resize', () => {
+      clampElementToViewport(el.adminFloatOrb);
+      clampElementToViewport(el.adminFloatBox);
+      clampElementToViewport(el.smartwatchFloat);
+    });
+
+    el.btnAdminCloseBox?.addEventListener('click', () => {
+      el.adminFloatBox.classList.add('hidden');
+    });
+
+    el.btnAdminToggleWatch?.addEventListener('click', () => {
+      if (el.smartwatchFloat.classList.contains('hidden')) {
+        openWatchViewer();
+      } else {
+        el.smartwatchFloat.classList.add('hidden');
+      }
+    });
+
+    el.btnCloseWatch?.addEventListener('click', () => {
+      el.smartwatchFloat.classList.add('hidden');
+    });
+
+    el.btnAdminGoogleSignin?.addEventListener('click', async () => {
+      const fb = window.BioFirebaseSync;
+      if (!fb) return;
+      try {
+        await fb.signInWithGoogle();
+      } catch {
+        // user cancelled popup
+      }
+    });
+
+    el.btnSyncPopClose?.addEventListener('click', () => {
+      el.syncPopover?.classList.add('hidden');
+    });
+
+    el.syncPopForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await applyLocalDeviceNumber(el.syncPopDevnum.value);
+      el.syncPopover?.classList.add('hidden');
+    });
+
+    document.querySelectorAll('.sync-quick-num').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const num = Number(btn.getAttribute('data-num'));
+        el.syncPopDevnum.value = String(num);
+        await applyLocalDeviceNumber(num);
+        el.syncPopover?.classList.add('hidden');
+      });
+    });
+
+    el.btnSyncSignout?.addEventListener('click', async () => {
+      el.syncPopover?.classList.add('hidden');
+      await window.BioFirebaseSync?.signOut().catch(() => {});
+      renderSyncStatusHud();
+      renderAdminDevicesUI();
+    });
+
+    el.tabBtnSpeak?.addEventListener('click', () => switchAdminTab('speak'));
+    el.tabBtnDevices?.addEventListener('click', () => switchAdminTab('devices'));
+    el.tabBtnSettings?.addEventListener('click', () => switchAdminTab('settings'));
+
+    // Web Speech Presets + Dynamic Input
+    document.querySelectorAll('.speech-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const phrase = btn.getAttribute('data-speech');
+        dispatchSpeechCommand(phrase, el.speechTargetSelect.value);
+      });
+    });
+
+    el.adminSpeechForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = el.adminSpeechInput.value.trim();
+      if (!text) return;
+      dispatchSpeechCommand(text, el.speechTargetSelect.value);
+      el.adminSpeechInput.value = '';
+    });
+
+    el.btnStopSpeech?.addEventListener('click', () => {
+      window.speechSynthesis?.cancel();
+      el.speechToast?.classList.add('hidden');
+    });
+
+    // Devices & Question Regulation
+    el.btnAdminSetQ?.addEventListener('click', () => {
+      dispatchQuestionToTargets(el.deviceTargetSelect.value, el.adminSetQNum.value);
+    });
+    el.btnAdminSetD1?.addEventListener('click', () => {
+      dispatchQuestionToTargets('num:1', el.adminSetQNum.value);
+    });
+    el.btnAdminSetD2?.addEventListener('click', () => {
+      dispatchQuestionToTargets('num:2', el.adminSetQNum.value);
+    });
+    el.btnAdminLockTarget?.addEventListener('click', () => {
+      dispatchLockToTargets(el.deviceTargetSelect.value, true);
+    });
+    el.btnAdminUnlockTarget?.addEventListener('click', () => {
+      dispatchLockToTargets(el.deviceTargetSelect.value, false);
+    });
+    el.btnAdminLockOthers?.addEventListener('click', () => {
+      dispatchLockToTargets('all_others', true);
+    });
+    el.btnAdminUnlockOthers?.addEventListener('click', () => {
+      dispatchLockToTargets('all_others', false);
+    });
+
+    // Remote Settings
+    el.btnLoadRemoteSettings?.addEventListener('click', () => {
+      const targets = resolveTargetDevices(el.settingsTargetSelect.value);
+      if (targets.length > 0 && targets[0].settingsSnapshot) {
+        populateRemoteSettingsForm(targets[0].settingsSnapshot);
+      } else {
+        populateRemoteSettingsForm(settings);
+      }
+    });
+    el.btnApplyRemoteSettings?.addEventListener('click', () => {
+      dispatchSettingsToTargets(el.settingsTargetSelect.value);
+    });
+    el.btnApplyRemoteAll?.addEventListener('click', () => {
+      dispatchSettingsToTargets('all_others');
+    });
+
+    // Smartwatch Quick Controls
+    el.btnWatchPrev?.addEventListener('click', () => {
+      const dev = getCombinedDevicesList().find((d) => d.deviceId === watchedDeviceId);
+      if (!dev) return;
+      const prevQ = Math.max(1, (dev.currentQuestionNumber || 1) - 1);
+      dispatchQuestionToTargets(`id:${dev.deviceId}`, prevQ);
+    });
+    el.btnWatchNext?.addEventListener('click', () => {
+      const dev = getCombinedDevicesList().find((d) => d.deviceId === watchedDeviceId);
+      if (!dev) return;
+      const nextQ = Math.min(dataset.questions.length || 101, (dev.currentQuestionNumber || 1) + 1);
+      dispatchQuestionToTargets(`id:${dev.deviceId}`, nextQ);
+    });
+    el.btnWatchLock?.addEventListener('click', () => {
+      const dev = getCombinedDevicesList().find((d) => d.deviceId === watchedDeviceId);
+      if (!dev) return;
+      dispatchLockToTargets(`id:${dev.deviceId}`, !dev.boardLocked);
+    });
+    el.btnWatchSyncMe?.addEventListener('click', () => {
+      const dev = getCombinedDevicesList().find((d) => d.deviceId === watchedDeviceId);
+      if (!dev) return;
+      dispatchQuestionToTargets(`id:${dev.deviceId}`, state.currentIndex + 1);
+    });
+  }
+
+  function initMultiDeviceSync() {
+    if ('BroadcastChannel' in window) {
+      localBroadcastChannel = new BroadcastChannel('bio_smartboard_sync_v1');
+      localBroadcastChannel.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || msg.senderId === getMyDeviceId()) return;
+        if (msg.type === 'presence' && msg.device) {
+          localTabDevicesMap.set(msg.device.deviceId, msg.device);
+          renderAdminDevicesUI();
+        } else if (msg.type === 'command') {
+          if (msg.targetId === getMyDeviceId() || msg.targetId === 'all') {
+            applyIncomingRemoteCommand(msg.command);
+          }
+        }
+      });
+    }
+
+    const fb = window.BioFirebaseSync;
+    if (fb) {
+      fb.onAuthChange(async (user) => {
+        renderSyncStatusHud();
+        if (user && user.emailVerified) {
+          await fb.startSync({
+            getSnapshot: getCurrentDeviceSnapshot,
+            onRemoteCommand: applyIncomingRemoteCommand,
+            onDevicesList: (list) => {
+              remoteDevicesList = list;
+              renderAdminDevicesUI();
+            },
+            onSelfNumberChanged: () => {
+              renderSyncStatusHud();
+              renderAdminDevicesUI();
+            },
+          });
+        } else {
+          remoteDevicesList = [];
+          renderAdminDevicesUI();
+        }
+      });
+    }
+
+    window.addEventListener('beforeunload', () => {
+      broadcastLocalMessage({
+        type: 'presence',
+        device: { ...getCurrentDeviceSnapshot(), status: 'offline' },
+      });
+    });
+
+    publishLiveDeviceState(true);
+  }
+
+  const origRenderAll = renderAll;
+  renderAll = function () {
+    origRenderAll();
+    publishLiveDeviceState();
+    if (!el.smartwatchFloat?.classList.contains('hidden')) {
+      renderWatchViewer();
+    }
+  };
 
   async function init() {
     registerServiceWorker();
@@ -1957,6 +3071,7 @@
     await syncAndCacheFiles(false);
     ensureCurrentTimerInitialized();
     renderAll();
+    initMultiDeviceSync();
 
     if (document.fonts && document.fonts.ready) {
       Promise.race([
