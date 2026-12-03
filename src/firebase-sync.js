@@ -1,27 +1,26 @@
 import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut,
-  onAuthStateChanged,
-} from 'firebase/auth';
+import { getAnalytics, isSupported as isAnalyticsSupported } from 'firebase/analytics';
 import {
   getFirestore,
   doc,
   getDocFromServer,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   collection,
-  query,
-  where,
   serverTimestamp,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
-
-const BOOTSTRAPPED_ADMIN_EMAIL = 'vishal@appmakers.work.gd';
+const firebaseConfig = {
+  apiKey: 'AIzaSyCkqC9IKaDXkM32NS9OgIVos5EXDdhwiW4',
+  authDomain: 'gen-lang-client-0117488054.firebaseapp.com',
+  projectId: 'gen-lang-client-0117488054',
+  storageBucket: 'gen-lang-client-0117488054.firebasestorage.app',
+  messagingSenderId: '448657329541',
+  appId: '1:448657329541:web:cfa9e66a68dee05e6508ec',
+  firestoreDatabaseId: 'ai-studio-bio-7c49f1b0-38a6-4861-b4f4-0b011e4287c6',
+};
 
 const OperationType = {
   CREATE: 'create',
@@ -34,25 +33,27 @@ const OperationType = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-const auth = getAuth(app);
-const provider = new GoogleAuthProvider();
-provider.setCustomParameters({ prompt: 'select_account' });
+
+if (typeof window !== 'undefined' && firebaseConfig.measurementId) {
+  isAnalyticsSupported()
+    .then((supported) => {
+      if (supported) {
+        getAnalytics(app);
+      }
+    })
+    .catch(() => {});
+}
 
 function handleFirestoreError(error, operationType, path) {
-  const user = auth.currentUser;
   const errInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: user?.uid ?? null,
-      email: user?.email ?? null,
-      emailVerified: user?.emailVerified ?? null,
-      isAnonymous: user?.isAnonymous ?? null,
-      tenantId: user?.tenantId ?? null,
-      providerInfo:
-        user?.providerData?.map((p) => ({
-          providerId: p.providerId,
-          email: p.email,
-        })) || [],
+      userId: null,
+      email: null,
+      emailVerified: false,
+      isAnonymous: false,
+      tenantId: null,
+      providerInfo: [],
     },
     operationType,
     path,
@@ -76,7 +77,7 @@ testConnection();
 function getOrCreateTabDeviceId() {
   const key = 'bio_tab_device_id_v1';
   let id = sessionStorage.getItem(key);
-  if (!id || !/^[a-zA-Z0-9_\-]+$/.test(id)) {
+  if (!id || !/^[a-zA-Z0-9_\-]+$/.test(id) || id.length > 64) {
     const rand = Math.random().toString(36).slice(2, 10);
     id = `dev_${Date.now().toString(36)}_${rand}`;
     sessionStorage.setItem(key, id);
@@ -120,6 +121,7 @@ function normalizeSettingsShape(s) {
 let unsubSelf = null;
 let unsubDevices = null;
 let selfDocInitialized = false;
+let syncConnected = false;
 let currentDevicesMap = new Map();
 let lastProcessedSeqs = {
   question: 0,
@@ -127,31 +129,9 @@ let lastProcessedSeqs = {
   speech: 0,
   settings: 0,
 };
-let isAdminUser = false;
+let activeSyncCallbacks = null;
 
 const myDeviceId = getOrCreateTabDeviceId();
-
-async function checkIsAdmin(user) {
-  if (!user || !user.emailVerified) return false;
-  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
-  try {
-    const snap = await getDocFromServer(doc(db, 'admins', user.uid));
-    return snap.exists();
-  } catch {
-    return false;
-  }
-}
-
-function formatUser(user) {
-  if (!user) return null;
-  return {
-    uid: user.uid,
-    email: user.email || '',
-    displayName: user.displayName || user.email || 'User',
-    emailVerified: Boolean(user.emailVerified),
-    isAdmin: isAdminUser,
-  };
-}
 
 function computeSuggestedDeviceNumber(existingDevices, fallbackNum) {
   const used = new Set();
@@ -170,6 +150,15 @@ function computeSuggestedDeviceNumber(existingDevices, fallbackNum) {
 
 const BioFirebaseSync = {
   myDeviceId,
+  projectId: firebaseConfig.projectId,
+
+  isReady() {
+    return Boolean(syncConnected && selfDocInitialized);
+  },
+
+  isConnected() {
+    return Boolean(syncConnected);
+  },
 
   getDeviceNumber() {
     return getStoredDeviceNumber();
@@ -179,34 +168,13 @@ const BioFirebaseSync = {
     return setStoredDeviceNumber(num);
   },
 
-  getCurrentUser() {
-    return formatUser(auth.currentUser);
-  },
-
   getDevicesList() {
     return Array.from(currentDevicesMap.values()).sort(
       (a, b) => (a.deviceNumber || 999) - (b.deviceNumber || 999)
     );
   },
 
-  async signInWithGoogle() {
-    const res = await signInWithPopup(auth, provider);
-    isAdminUser = await checkIsAdmin(res.user);
-    return formatUser(res.user);
-  },
-
-  async signOut() {
-    try {
-      if (auth.currentUser && selfDocInitialized) {
-        await updateDoc(doc(db, 'devices', myDeviceId), {
-          status: 'offline',
-          lastSeenAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } catch {
-      // ignore offline update failure on signout
-    }
+  stopSync() {
     if (unsubSelf) {
       unsubSelf();
       unsubSelf = null;
@@ -216,46 +184,42 @@ const BioFirebaseSync = {
       unsubDevices = null;
     }
     selfDocInitialized = false;
+    syncConnected = false;
     currentDevicesMap.clear();
-    isAdminUser = false;
-    await signOut(auth);
   },
 
-  onAuthChange(callback) {
-    return onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        isAdminUser = await checkIsAdmin(user);
-        callback(formatUser(user));
-      } else {
-        isAdminUser = false;
-        selfDocInitialized = false;
-        currentDevicesMap.clear();
-        callback(null);
-      }
-    });
+  async markOffline() {
+    if (!selfDocInitialized) return;
+    try {
+      await updateDoc(doc(db, 'devices', myDeviceId), {
+        status: 'offline',
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // ignore offline unload errors
+    }
   },
 
-  async startSync({ getSnapshot, onRemoteCommand, onDevicesList, onSelfNumberChanged }) {
-    const user = auth.currentUser;
-    if (!user || !user.emailVerified) return;
+  async startSync(callbacks) {
+    if (callbacks) {
+      activeSyncCallbacks = callbacks;
+    }
+    const {
+      getSnapshot,
+      onRemoteCommand,
+      onDevicesList,
+      onSelfNumberChanged,
+      onSyncStatus,
+    } = activeSyncCallbacks || {};
+    if (!getSnapshot) return;
 
-    if (unsubSelf) {
-      unsubSelf();
-      unsubSelf = null;
-    }
-    if (unsubDevices) {
-      unsubDevices();
-      unsubDevices = null;
-    }
+    this.stopSync();
+    onSyncStatus?.('connecting');
 
     const snapState = getSnapshot();
     const initialSettings = normalizeSettingsShape(snapState.settingsSnapshot);
-
-    const isBootAdmin = user.email === BOOTSTRAPPED_ADMIN_EMAIL;
-    const devicesQuery = isBootAdmin
-      ? collection(db, 'devices')
-      : query(collection(db, 'devices'), where('ownerId', '==', user.uid));
-
+    const devicesQuery = collection(db, 'devices');
     let initialDevicesResolved = false;
 
     await new Promise((resolve) => {
@@ -275,23 +239,27 @@ const BioFirebaseSync = {
             nextMap.set(docSnap.id, docSnap.data());
           });
           currentDevicesMap = nextMap;
+          syncConnected = true;
           if (!initialDevicesResolved) {
             initialDevicesResolved = true;
             done();
           }
+          onSyncStatus?.('synced');
           onDevicesList?.(BioFirebaseSync.getDevicesList());
         },
         (error) => {
+          syncConnected = false;
+          onSyncStatus?.('offline');
           done();
           try {
             handleFirestoreError(error, OperationType.LIST, 'devices');
           } catch {
-            // handled via console error
+            // logged
           }
         }
       );
 
-      window.setTimeout(done, 1500);
+      window.setTimeout(done, 1800);
     });
 
     const existingSelf = currentDevicesMap.get(myDeviceId);
@@ -319,17 +287,26 @@ const BioFirebaseSync = {
     if (!existingSelf) {
       const createPayload = {
         deviceId: myDeviceId,
-        ownerId: user.uid,
+        ownerId: myDeviceId,
         deviceNumber: deviceNum,
         deviceName: `Device ${deviceNum}`,
         status: 'online',
-        currentQuestionIndex: Math.max(0, Math.min(100, Math.round(snapState.currentQuestionIndex || 0))),
-        currentQuestionNumber: Math.max(1, Math.min(101, Math.round(snapState.currentQuestionNumber || 1))),
+        currentQuestionIndex: Math.max(
+          0,
+          Math.min(100, Math.round(snapState.currentQuestionIndex || 0))
+        ),
+        currentQuestionNumber: Math.max(
+          1,
+          Math.min(101, Math.round(snapState.currentQuestionNumber || 1))
+        ),
         currentView: ['question', 'gate', 'answers'].includes(snapState.currentView)
           ? snapState.currentView
           : 'question',
         questionSection: String(snapState.questionSection || 'Biology').slice(0, 120),
-        timerRemainingSec: Math.max(0, Math.min(3600, Math.round(snapState.timerRemainingSec || 0))),
+        timerRemainingSec: Math.max(
+          0,
+          Math.min(3600, Math.round(snapState.timerRemainingSec || 0))
+        ),
         timerRunning: Boolean(snapState.timerRunning),
         boardLocked: Boolean(snapState.boardLocked),
         answersUnlocked: Boolean(snapState.answersUnlocked),
@@ -353,7 +330,11 @@ const BioFirebaseSync = {
       try {
         await setDoc(selfRef, createPayload);
         selfDocInitialized = true;
+        syncConnected = true;
+        onSyncStatus?.('synced');
       } catch (error) {
+        syncConnected = false;
+        onSyncStatus?.('offline');
         handleFirestoreError(error, OperationType.CREATE, `devices/${myDeviceId}`);
       }
     } else {
@@ -367,7 +348,10 @@ const BioFirebaseSync = {
         if (!docSnap.exists()) return;
         const data = docSnap.data();
 
-        if (Number.isInteger(data.deviceNumber) && data.deviceNumber !== getStoredDeviceNumber()) {
+        if (
+          Number.isInteger(data.deviceNumber) &&
+          data.deviceNumber !== getStoredDeviceNumber()
+        ) {
           setStoredDeviceNumber(data.deviceNumber);
           onSelfNumberChanged?.(data.deviceNumber);
         }
@@ -429,20 +413,28 @@ const BioFirebaseSync = {
   },
 
   async publishState(snapState) {
-    const user = auth.currentUser;
-    if (!user || !user.emailVerified || !selfDocInitialized) return;
+    if (!selfDocInitialized) return;
     const deviceNum = getStoredDeviceNumber();
     const payload = {
       deviceNumber: deviceNum,
       deviceName: `Device ${deviceNum}`,
       status: snapState.status === 'offline' ? 'offline' : 'online',
-      currentQuestionIndex: Math.max(0, Math.min(100, Math.round(snapState.currentQuestionIndex || 0))),
-      currentQuestionNumber: Math.max(1, Math.min(101, Math.round(snapState.currentQuestionNumber || 1))),
+      currentQuestionIndex: Math.max(
+        0,
+        Math.min(100, Math.round(snapState.currentQuestionIndex || 0))
+      ),
+      currentQuestionNumber: Math.max(
+        1,
+        Math.min(101, Math.round(snapState.currentQuestionNumber || 1))
+      ),
       currentView: ['question', 'gate', 'answers'].includes(snapState.currentView)
         ? snapState.currentView
         : 'question',
       questionSection: String(snapState.questionSection || 'Biology').slice(0, 120),
-      timerRemainingSec: Math.max(0, Math.min(3600, Math.round(snapState.timerRemainingSec || 0))),
+      timerRemainingSec: Math.max(
+        0,
+        Math.min(3600, Math.round(snapState.timerRemainingSec || 0))
+      ),
       timerRunning: Boolean(snapState.timerRunning),
       boardLocked: Boolean(snapState.boardLocked),
       answersUnlocked: Boolean(snapState.answersUnlocked),
@@ -548,6 +540,31 @@ const BioFirebaseSync = {
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `devices/${targetDeviceId}`);
     }
+  },
+
+  async clearAllDevices() {
+    let docsSnap;
+    try {
+      docsSnap = await getDocs(collection(db, 'devices'));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'devices');
+      return 0;
+    }
+    let deleted = 0;
+    for (const d of docsSnap.docs) {
+      try {
+        await deleteDoc(doc(db, 'devices', d.id));
+        deleted += 1;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `devices/${d.id}`);
+      }
+    }
+    selfDocInitialized = false;
+    currentDevicesMap.clear();
+    if (activeSyncCallbacks) {
+      await this.startSync(activeSyncCallbacks);
+    }
+    return deleted;
   },
 };
 

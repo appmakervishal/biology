@@ -227,13 +227,12 @@ service cloud.firestore {
     }
 
     match /devices/{deviceId} {
-      allow get: if isVerifiedUser() && isValidId(deviceId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isVerifiedUser() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow get: if isValidId(deviceId) && deviceId.size() <= 64;
+      allow list: if resource.data.deviceId is string && resource.data.deviceId.size() <= 64;
 
-      allow create: if isVerifiedUser() &&
-        isValidId(deviceId) &&
+      allow create: if isValidId(deviceId) &&
+        deviceId.size() <= 64 &&
         isValidClassroomDevice(incoming()) &&
-        incoming().ownerId == request.auth.uid &&
         incoming().deviceId == deviceId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
@@ -246,34 +245,30 @@ service cloud.firestore {
         incoming().remoteSpeechSeq == 0 &&
         incoming().remoteSettingsSeq == 0;
 
-      allow update: if isVerifiedUser() &&
-        isValidId(deviceId) &&
+      allow update: if isValidId(deviceId) &&
+        deviceId.size() <= 64 &&
         isValidClassroomDevice(incoming()) &&
         incoming().ownerId == existing().ownerId &&
         incoming().deviceId == existing().deviceId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Action: Admin regulates device (assign number, set question, lock/unlock, speech, settings)
+          // Action: Presenter remote command (assign number, set question, lock/unlock, speech, settings)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'deviceNumber',
+            'deviceName',
+            'remoteCommandId',
+            'remoteQuestionIndex',
+            'remoteQuestionSeq',
+            'remoteLocked',
+            'remoteLockOverrideSeq',
+            'remoteSpeechText',
+            'remoteSpeechSeq',
+            'remoteSettings',
+            'remoteSettingsSeq',
+            'updatedAt'
+          ]) ||
+          // Action: Device live state telemetry and command acknowledgement
           (
-            isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'deviceNumber',
-              'deviceName',
-              'remoteCommandId',
-              'remoteQuestionIndex',
-              'remoteQuestionSeq',
-              'remoteLocked',
-              'remoteLockOverrideSeq',
-              'remoteSpeechText',
-              'remoteSpeechSeq',
-              'remoteSettings',
-              'remoteSettingsSeq',
-              'updatedAt'
-            ])
-          ) ||
-          // Action: Device owner reports live state, screen preview telemetry, and command acknowledgement
-          (
-            existing().ownerId == request.auth.uid &&
             incoming().lastSeenAt == request.time &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'deviceNumber',
@@ -297,7 +292,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser() && isValidId(deviceId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(deviceId) && deviceId.size() <= 64 && existing().deviceId == deviceId;
     }
   }
 }

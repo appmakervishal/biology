@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bio-smartboard-v5';
+const CACHE_NAME = 'bio-smartboard-v7';
 const ASSETS = [
   './',
   './index.html',

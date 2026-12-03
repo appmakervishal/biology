@@ -3,15 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=4.0" />
-    <title>BioTopper — Biology Test Board (101 Sheets)</title>
+    <title>BioTopper: Reproduction &amp; Heredity — Smart Board</title>
     <meta
       name="description"
-      content="Smart-board classroom projector specialized for 16:9 interactive touch panels: converts 101 Biology questions and options locally into crisp slide images with floating zoom, 101-ring progress strip, circular countdowns, presenter controls, and zoomable answers."
+      content="Interactive 101-question Class 10 Biology Smart Board projector and cloud-synced classroom test engine with macOS-inspired glassmorphic interface, floating zoom, circular countdowns, and zoomable answers."
     />
-    <meta property="og:title" content="BioTopper — Biology Test Board (101 Sheets)" />
+    <meta property="og:title" content="BioTopper: Reproduction & Heredity" />
     <meta
       property="og:description"
-      content="16:9 Smart Board Biology Test Projector converting 101 questions locally into zoomable slide images."
+      content="Smart Board Biology Test Projector converting 101 questions locally into zoomable slide images with real-time Firestore sync."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,15 +23,17 @@
   </head>
   <body data-theme="light">
     <div id="app" class="app-shell">
-      <!-- 1. Top Smart-Board Header -->
+      <!-- 1. macOS Unified Titlebar / Toolbar -->
       <header class="hud-bar" aria-label="Smart Board Header">
         <div class="hud-context">
-          <div class="context-top">
-            <span class="brand-title">Biology Test Board</span>
-            <span id="hud-sheet-badge" class="sheet-pill tabular-nums">Sheet 01/101</span>
-            <span id="hud-section-badge" class="section-pill">Book-Based</span>
+          <span class="brand-title">Biology Test Board</span>
+          <div class="hud-meta-line">
+            <span id="hud-sheet-badge" class="meta-strong tabular-nums">Sheet 01/101</span>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span id="hud-section-badge" class="meta-sec">Book-Based</span>
+            <span class="meta-sep meta-hide-sm" aria-hidden="true">·</span>
+            <span class="context-topic meta-hide-sm">Reproduction &amp; Heredity</span>
           </div>
-          <div class="context-topic">How Do Organisms Reproduce &amp; Heredity</div>
         </div>
 
         <div class="hud-times" aria-label="Schedule and Live Clock">
@@ -54,9 +56,18 @@
         <div class="hud-actions">
           <button
             type="button"
+            id="btn-sync-account"
+            class="hud-btn"
+            title="Device Number &amp; Live Cloud Database Sync"
+          >
+            <span id="sync-btn-label">Dev 1 · Syncing</span>
+          </button>
+
+          <button
+            type="button"
             id="btn-presenter-toggle"
             class="hud-btn"
-            title="Unlock or One-Tap Lock Presenter Controls"
+            title="Unlock or Lock Presenter Controls"
           >
             <span id="presenter-btn-label">Presenter: Locked</span>
           </button>
@@ -65,7 +76,7 @@
             type="button"
             id="btn-open-settings"
             class="hud-btn hud-btn-primary"
-            title="Timer, Schedule & Board-Lock Settings (Password Protected)"
+            title="Timer, Schedule &amp; Board-Lock Settings (Password Protected)"
           >
             Settings
           </button>
@@ -74,18 +85,9 @@
             type="button"
             id="btn-theme-toggle"
             class="hud-btn"
-            title="Toggle Light or Dark Board"
+            title="Toggle Light or Dark Appearance"
           >
             <span id="theme-toggle-label">Dark</span>
-          </button>
-
-          <button
-            type="button"
-            id="btn-sync-account"
-            class="hud-btn"
-            title="Connect device to Firebase real-time sync (Google Sign-In)"
-          >
-            <span id="sync-btn-label">Sync: Sign In</span>
           </button>
 
           <button
@@ -120,7 +122,7 @@
             </div>
           </section>
 
-          <!-- Floating Touch-Friendly Zoom Controls (100% to 225%) -->
+          <!-- Floating Touch-Friendly macOS Zoom Controls (100% to 225%) -->
           <div class="floating-zoom" role="group" aria-label="Sheet Zoom Controls">
             <button
               type="button"
@@ -151,7 +153,7 @@
           </div>
         </div>
 
-        <!-- 3. Bottom Touch Dock & Rounding Completion Circles -->
+        <!-- 3. Bottom macOS Floating Dock & 101-Ring Progress Strip -->
         <footer class="bottom-dock">
           <div class="dock-main-row">
             <button
@@ -250,7 +252,7 @@
               </button>
             </div>
             <label class="inline-check">
-              <input type="checkbox" id="gate-keep-unlocked" />
+              <input type="checkbox" id="gate-keep-unlocked" class="mac-switch" />
               <span>Keep presenter controls unlocked for this session</span>
             </label>
             <p id="gate-error" class="form-error hidden" role="alert"></p>
@@ -272,7 +274,7 @@
           <div class="answers-title-group">
             <h2 class="answers-heading">Answer Key (answers.txt)</h2>
             <span id="answers-summary-meta" class="answers-sub tabular-nums">
-              101 Sheets · 7,200s (120.0 min) Recommended Time
+              101 Sheets · Recommended Time
             </span>
           </div>
 
@@ -369,7 +371,7 @@
             </button>
           </div>
           <label class="inline-check">
-            <input type="checkbox" id="lock-keep-unlocked" />
+            <input type="checkbox" id="lock-keep-unlocked" class="mac-switch" />
             <span>Keep presenter controls unlocked</span>
           </label>
           <p id="lock-error" class="form-error hidden" role="alert"></p>
@@ -410,7 +412,7 @@
             </button>
           </div>
           <label class="inline-check">
-            <input type="checkbox" id="auth-keep-unlocked" />
+            <input type="checkbox" id="auth-keep-unlocked" class="mac-switch" />
             <span>Keep presenter controls unlocked</span>
           </label>
           <p id="auth-error" class="form-error hidden" role="alert"></p>
@@ -526,7 +528,7 @@
       </div>
     </div>
 
-    <!-- 5. Settings Modal (Presenter Only) -->
+    <!-- 5. macOS System Settings Modal (Presenter Only) -->
     <div
       id="settings-modal"
       class="modal-overlay hidden"
@@ -554,13 +556,13 @@
         </div>
 
         <div class="settings-body">
-          <!-- Auto-Forward & Sheet Duration (answers.txt / 0.5 min steps) -->
+          <!-- Auto-Forward & Sheet Duration -->
           <section class="settings-section">
             <h3 class="settings-sec-title">Auto-Forward &amp; Sheet Duration</h3>
 
             <label class="toggle-row">
               <span>Auto-Forward Slides ON/OFF when completion circle finishes</span>
-              <input type="checkbox" id="set-auto-forward" />
+              <input type="checkbox" id="set-auto-forward" class="mac-switch" />
             </label>
 
             <div class="field-group">
@@ -611,7 +613,7 @@
 
             <label class="toggle-row">
               <span>Auto-Lock entire board when live time reaches Ending Time</span>
-              <input type="checkbox" id="set-end-lock-enabled" />
+              <input type="checkbox" id="set-end-lock-enabled" class="mac-switch" />
             </label>
 
             <div class="two-col">
@@ -643,12 +645,12 @@
 
             <label class="toggle-row">
               <span>Lock Forward / Backward to Presenter Only (prevent student skipping)</span>
-              <input type="checkbox" id="set-presenter-lock" />
+              <input type="checkbox" id="set-presenter-lock" class="mac-switch" />
             </label>
 
             <label class="toggle-row">
               <span>Keep presenter controls unlocked for this session</span>
-              <input type="checkbox" id="set-keep-admin-unlocked" />
+              <input type="checkbox" id="set-keep-admin-unlocked" class="mac-switch" />
             </label>
           </section>
 
@@ -676,14 +678,13 @@
 
     <!-- Floating Speech Announcement Toast -->
     <div id="speech-toast" class="speech-toast hidden" role="status" aria-live="polite">
-      <span class="speech-toast-dot" aria-hidden="true"></span>
       <span id="speech-toast-text">Announcement</span>
     </div>
 
-    <!-- Compact Device Number & Firebase Sync Popover -->
+    <!-- Compact macOS Device Number & Cloud Sync Popover (No Sign-In Needed) -->
     <div id="sync-popover" class="sync-popover hidden" role="dialog" aria-label="Device Sync Settings">
       <div class="sync-pop-head">
-        <span id="sync-pop-email" class="sync-pop-email">Signed in</span>
+        <span id="sync-pop-status" class="sync-pop-email">Cloud Sync Ready</span>
         <button type="button" id="btn-sync-pop-close" class="admin-mini-btn" aria-label="Close">×</button>
       </div>
       <form id="sync-pop-form" class="sync-pop-form">
@@ -699,9 +700,9 @@
         <button type="submit" class="admin-mini-btn admin-mini-accent">Save</button>
       </form>
       <div class="sync-pop-presets">
-        <button type="button" class="admin-mini-btn sync-quick-num" data-num="1">Set Device 1</button>
-        <button type="button" class="admin-mini-btn sync-quick-num" data-num="2">Set Device 2</button>
-        <button type="button" id="btn-sync-signout" class="admin-mini-btn admin-mini-danger">Sign Out</button>
+        <button type="button" class="admin-mini-btn sync-quick-num" data-num="1">Device 1</button>
+        <button type="button" class="admin-mini-btn sync-quick-num" data-num="2">Device 2</button>
+        <button type="button" id="btn-sync-reconnect" class="admin-mini-btn">Reconnect</button>
       </div>
     </div>
 
@@ -710,7 +711,7 @@
       type="button"
       id="admin-float-orb"
       class="admin-float-orb hidden"
-      title="Admin Control Panel (Drag anywhere to move, tap to open)"
+      title="Admin Control Center (Drag anywhere to move, tap to open)"
       aria-label="Open Floating Admin Control Panel"
     >
       <svg
@@ -729,7 +730,7 @@
       <span id="admin-orb-badge" class="admin-orb-badge tabular-nums">1</span>
     </button>
 
-    <!-- Small Movable Admin Control Box -->
+    <!-- macOS Control Center Movable Admin Box -->
     <aside
       id="admin-float-box"
       class="admin-float-box hidden"
@@ -739,9 +740,9 @@
         <div class="admin-box-title-wrap">
           <span class="admin-drag-grip" aria-hidden="true">⋮⋮</span>
           <div>
-            <div class="admin-box-title">Admin Control</div>
+            <div class="admin-box-title">Admin Control Center</div>
             <div id="admin-box-subtitle" class="admin-box-sub tabular-nums">
-              This: Device 1 · Local
+              Device 1 · Cloud Live
             </div>
           </div>
         </div>
@@ -766,15 +767,7 @@
         </div>
       </div>
 
-      <!-- Firebase Auth Bar when not connected -->
-      <div id="admin-auth-banner" class="admin-auth-banner">
-        <span id="admin-auth-banner-text">Connect Firebase to regulate devices</span>
-        <button type="button" id="btn-admin-google-signin" class="admin-mini-btn admin-mini-accent">
-          Google Sign-In
-        </button>
-      </div>
-
-      <!-- Compact Tabs -->
+      <!-- Compact macOS Segmented Tabs -->
       <div class="admin-tabs" role="tablist">
         <button type="button" id="tab-btn-speak" class="admin-tab-btn active" role="tab">
           Speak
@@ -907,10 +900,13 @@
                 Unlock Target
               </button>
               <button type="button" id="btn-admin-lock-others" class="admin-mini-btn admin-mini-danger">
-                Lock All Others
+                Lock Others
               </button>
               <button type="button" id="btn-admin-unlock-others" class="admin-mini-btn">
                 Unlock Others
+              </button>
+              <button type="button" id="btn-admin-clear-db" class="admin-mini-btn admin-mini-danger" title="Delete all device records from Firestore DB">
+                Clear DB
               </button>
             </div>
           </div>
@@ -935,23 +931,23 @@
           <div class="admin-settings-grid">
             <label class="admin-check-row">
               <span>Auto-Forward</span>
-              <input type="checkbox" id="rem-auto-forward" checked />
+              <input type="checkbox" id="rem-auto-forward" class="mac-switch mac-switch-sm" checked />
             </label>
             <label class="admin-check-row">
               <span>Presenter Nav Lock</span>
-              <input type="checkbox" id="rem-presenter-lock" />
+              <input type="checkbox" id="rem-presenter-lock" class="mac-switch mac-switch-sm" />
             </label>
             <label class="admin-check-row">
               <span>Timer Running</span>
-              <input type="checkbox" id="rem-timer-running" checked />
+              <input type="checkbox" id="rem-timer-running" class="mac-switch mac-switch-sm" checked />
             </label>
             <label class="admin-check-row">
               <span>Answers Unlocked</span>
-              <input type="checkbox" id="rem-answers-unlocked" />
+              <input type="checkbox" id="rem-answers-unlocked" class="mac-switch mac-switch-sm" />
             </label>
             <label class="admin-check-row">
               <span>End-Time Auto-Lock</span>
-              <input type="checkbox" id="rem-end-lock" checked />
+              <input type="checkbox" id="rem-end-lock" class="mac-switch mac-switch-sm" checked />
             </label>
 
             <div class="admin-two-col">
@@ -1020,7 +1016,7 @@
       </div>
     </aside>
 
-    <!-- Movable Smartwatch-Like Remote Screen Viewer -->
+    <!-- Movable Apple Watch Remote Screen Viewer -->
     <aside
       id="smartwatch-float"
       class="smartwatch-float hidden"

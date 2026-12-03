@@ -2,7 +2,7 @@
   'use strict';
 
   const VALID_PASSWORDS = ['Myfriendsare10', 'ceoveride'];
-  const CACHE_NAME = 'bio-smartboard-v4';
+  const CACHE_NAME = 'bio-smartboard-v7';
   const RING_RADIUS = 24;
   const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -106,6 +106,8 @@
   let localTabDevicesMap = new Map();
   let lastAckCommandId = '';
   let lastPublishAt = 0;
+  let syncConnectionStatus = 'connecting';
+  let clearDbConfirmTimer = null;
 
   let dataset = {
     questions: [],
@@ -242,11 +244,11 @@
     speechToast: document.getElementById('speech-toast'),
     speechToastText: document.getElementById('speech-toast-text'),
     syncPopover: document.getElementById('sync-popover'),
-    syncPopEmail: document.getElementById('sync-pop-email'),
+    syncPopStatus: document.getElementById('sync-pop-status'),
     btnSyncPopClose: document.getElementById('btn-sync-pop-close'),
     syncPopForm: document.getElementById('sync-pop-form'),
     syncPopDevnum: document.getElementById('sync-pop-devnum'),
-    btnSyncSignout: document.getElementById('btn-sync-signout'),
+    btnSyncReconnect: document.getElementById('btn-sync-reconnect'),
 
     adminFloatOrb: document.getElementById('admin-float-orb'),
     adminOrbBadge: document.getElementById('admin-orb-badge'),
@@ -255,9 +257,7 @@
     adminBoxSubtitle: document.getElementById('admin-box-subtitle'),
     btnAdminToggleWatch: document.getElementById('btn-admin-toggle-watch'),
     btnAdminCloseBox: document.getElementById('btn-admin-close-box'),
-    adminAuthBanner: document.getElementById('admin-auth-banner'),
-    adminAuthBannerText: document.getElementById('admin-auth-banner-text'),
-    btnAdminGoogleSignin: document.getElementById('btn-admin-google-signin'),
+    btnAdminClearDb: document.getElementById('btn-admin-clear-db'),
 
     tabBtnSpeak: document.getElementById('tab-btn-speak'),
     tabBtnDevices: document.getElementById('tab-btn-devices'),
@@ -488,28 +488,28 @@
   function getThemePalette(theme) {
     if (theme === 'dark') {
       return {
-        bg: '#111827',
-        border: '#263244',
-        subtleBg: '#1e293b',
-        subtleBorder: '#334155',
-        textPrimary: '#f8fafc',
-        textSecondary: '#cbd5e1',
-        textMuted: '#94a3b8',
-        accent: '#10b981',
-        accentSoft: 'rgba(16, 185, 129, 0.16)',
+        bg: '#1c1f26',
+        border: '#2e3340',
+        subtleBg: '#252932',
+        subtleBorder: '#3a404f',
+        textPrimary: '#f5f5f7',
+        textSecondary: '#d1d1d6',
+        textMuted: '#98989d',
+        accent: '#30d158',
+        accentSoft: 'rgba(48, 209, 88, 0.16)',
         badgeText: '#ffffff',
       };
     }
     return {
       bg: '#ffffff',
-      border: '#e2e8f0',
-      subtleBg: '#f8fafc',
-      subtleBorder: '#cbd5e1',
-      textPrimary: '#0f172a',
-      textSecondary: '#334155',
-      textMuted: '#64748b',
-      accent: '#059669',
-      accentSoft: '#ecfdf5',
+      border: '#e5e7eb',
+      subtleBg: '#f5f7fa',
+      subtleBorder: '#d1d5db',
+      textPrimary: '#1d1d1f',
+      textSecondary: '#424245',
+      textMuted: '#6e6e73',
+      accent: '#248a3d',
+      accentSoft: 'rgba(52, 199, 89, 0.13)',
       badgeText: '#ffffff',
     };
   }
@@ -877,6 +877,7 @@
               './',
               './index.html',
               './styles.css',
+              './firebase-sync.js',
               './app.js',
               './questions.txt',
               './answers.txt',
@@ -1172,7 +1173,7 @@
         return `
           <article class="ans-sheet-card">
             <div class="ans-card-head">
-              <span class="sheet-pill tabular-nums">Sheet ${pad2(q.id)} · Ans ${q.correctOption.toUpperCase()}</span>
+              <span class="ans-card-sheet-label tabular-nums">Sheet ${pad2(q.id)} · Ans ${q.correctOption.toUpperCase()}</span>
               <span class="ans-card-meta tabular-nums">${escapeHtml(q.section)} · ${formatMMSS(q.recommendedSeconds)}</span>
             </div>
             <p class="ans-card-q">${escapeHtml(q.prompt)}</p>
@@ -1206,8 +1207,8 @@
       .join('');
 
     el.categorySummaryStrip.innerHTML = dataset.categorySummary
-      .map((item) => `<span class="cat-chip">${escapeHtml(item)}</span>`)
-      .join('');
+      .map((item) => `<span class="cat-item">${escapeHtml(item)}</span>`)
+      .join('<span aria-hidden="true">·</span>');
 
     el.ansNumberGrid.innerHTML = dataset.questions
       .map(
@@ -1579,24 +1580,21 @@
       }
     });
 
-    el.btnSyncAccount.addEventListener('click', async () => {
+    el.btnSyncAccount.addEventListener('click', () => {
       const fb = window.BioFirebaseSync;
-      if (!fb) return;
-      const user = fb.getCurrentUser();
-      if (!user) {
-        try {
-          await fb.signInWithGoogle();
-        } catch {
-          // user closed popup
+      const opening = el.syncPopover.classList.contains('hidden');
+      if (opening) {
+        if (el.syncPopStatus) {
+          const statusText = fb?.isReady()
+            ? `Cloud Sync: Live (${fb.projectId})`
+            : syncConnectionStatus === 'connecting'
+              ? 'Cloud Sync: Connecting...'
+              : 'Local Tab Sync Only';
+          el.syncPopStatus.textContent = statusText;
         }
-      } else {
-        const opening = el.syncPopover.classList.contains('hidden');
-        if (opening) {
-          el.syncPopEmail.textContent = user.email || 'Synced';
-          el.syncPopDevnum.value = String(fb.getDeviceNumber());
-        }
-        el.syncPopover.classList.toggle('hidden', !opening);
+        el.syncPopDevnum.value = String(fb ? fb.getDeviceNumber() : getMyDeviceNumber());
       }
+      el.syncPopover.classList.toggle('hidden', !opening);
     });
 
     el.btnOpenSettings.addEventListener('click', () => {
@@ -2114,7 +2112,7 @@
     const n = Math.max(1, Math.min(999, Math.round(Number(nextNum) || 1)));
     setMyDeviceNumberLocal(n);
     const fb = window.BioFirebaseSync;
-    if (fb?.getCurrentUser()?.emailVerified) {
+    if (fb?.isReady()) {
       await fb.assignDeviceNumber(fb.myDeviceId, n).catch(() => {});
     }
     publishLiveDeviceState(true);
@@ -2334,7 +2332,7 @@
     broadcastLocalMessage({ type: 'presence', device: snap });
 
     const fb = window.BioFirebaseSync;
-    if (fb && fb.getCurrentUser()?.emailVerified) {
+    if (fb && fb.isReady()) {
       fb.publishState(snap).catch(() => {});
     }
   }
@@ -2374,7 +2372,7 @@
           targetId: dev.deviceId,
           command: { type: 'speak', text: clean, commandId: cmdId },
         });
-        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+        if (window.BioFirebaseSync?.isReady()) {
           window.BioFirebaseSync.sendRemoteSpeech(dev.deviceId, clean).catch(() => {});
         }
       }
@@ -2397,7 +2395,7 @@
           targetId: dev.deviceId,
           command: { type: 'setQuestion', questionIndex: qIdx, commandId: cmdId },
         });
-        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+        if (window.BioFirebaseSync?.isReady()) {
           window.BioFirebaseSync.sendRemoteQuestion(dev.deviceId, qIdx).catch(() => {});
         }
       }
@@ -2418,7 +2416,7 @@
           targetId: dev.deviceId,
           command: { type: 'setLock', locked: Boolean(locked), commandId: cmdId },
         });
-        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+        if (window.BioFirebaseSync?.isReady()) {
           window.BioFirebaseSync.sendRemoteLock(dev.deviceId, locked).catch(() => {});
         }
       }
@@ -2471,7 +2469,7 @@
           targetId: dev.deviceId,
           command: { type: 'setSettings', settings: newSettings, commandId: cmdId },
         });
-        if (window.BioFirebaseSync?.getCurrentUser()?.isAdmin) {
+        if (window.BioFirebaseSync?.isReady()) {
           window.BioFirebaseSync.sendRemoteSettings(dev.deviceId, newSettings).catch(() => {});
         }
       }
@@ -2481,38 +2479,38 @@
   function renderSyncStatusHud() {
     if (!el.btnSyncAccount || !el.syncBtnLabel) return;
     const fb = window.BioFirebaseSync;
-    const user = fb?.getCurrentUser();
     const devNum = getMyDeviceNumber();
+    const ready = Boolean(fb?.isReady());
 
-    if (user && user.emailVerified) {
-      el.syncBtnLabel.textContent = `Dev ${devNum} · Synced`;
+    if (ready) {
+      el.syncBtnLabel.textContent = `Dev ${devNum} · Live`;
       el.btnSyncAccount.classList.add('hud-btn-active');
-      el.btnSyncAccount.title = `Connected as ${user.email} (Click to change Device #)`;
-    } else {
-      el.syncBtnLabel.textContent = 'Sync: Sign In';
+      el.btnSyncAccount.title = `Connected to Firestore (${fb.projectId}) — Click to set Device #`;
+    } else if (syncConnectionStatus === 'connecting') {
+      el.syncBtnLabel.textContent = `Dev ${devNum} · Syncing`;
       el.btnSyncAccount.classList.remove('hud-btn-active');
-      el.btnSyncAccount.title = 'Sign in with Google to sync and regulate devices via Firebase';
+      el.btnSyncAccount.title = 'Connecting to cloud database...';
+    } else {
+      el.syncBtnLabel.textContent = `Dev ${devNum} · Local`;
+      el.btnSyncAccount.classList.remove('hud-btn-active');
+      el.btnSyncAccount.title = 'Local tab sync active — Click to set Device # or reconnect';
     }
 
     if (el.adminBoxSubtitle) {
-      const modeLabel = user?.emailVerified ? `Firebase (${user.email})` : 'Local Tabs Only';
-      el.adminBoxSubtitle.textContent = `This: Device ${devNum} · ${modeLabel}`;
+      const modeLabel = ready
+        ? `Cloud Live (${fb.projectId})`
+        : syncConnectionStatus === 'connecting'
+          ? 'Connecting Cloud...'
+          : 'Local Tabs Only';
+      el.adminBoxSubtitle.textContent = `Device ${devNum} · ${modeLabel}`;
     }
 
-    if (el.adminAuthBanner) {
-      if (user && user.emailVerified) {
-        if (user.isAdmin) {
-          el.adminAuthBanner.classList.add('hidden');
-        } else {
-          el.adminAuthBanner.classList.remove('hidden');
-          el.adminAuthBannerText.textContent = `Signed in as ${user.email} (Viewer)`;
-          el.btnAdminGoogleSignin.textContent = 'Switch Account';
-        }
-      } else {
-        el.adminAuthBanner.classList.remove('hidden');
-        el.adminAuthBannerText.textContent = 'Sign in with Google for Firebase multi-device sync';
-        el.btnAdminGoogleSignin.textContent = 'Google Sign-In';
-      }
+    if (el.syncPopStatus && !el.syncPopover?.classList.contains('hidden')) {
+      el.syncPopStatus.textContent = ready
+        ? `Cloud Sync: Live (${fb.projectId})`
+        : syncConnectionStatus === 'connecting'
+          ? 'Cloud Sync: Connecting...'
+          : 'Local Tab Sync Only';
     }
   }
 
@@ -2643,7 +2641,7 @@
           if (id === myId) {
             await applyLocalDeviceNumber(parsed);
           } else {
-            if (window.BioFirebaseSync?.getCurrentUser()?.emailVerified) {
+            if (window.BioFirebaseSync?.isReady()) {
               await window.BioFirebaseSync.assignDeviceNumber(id, parsed).catch(() => {});
             }
             renderAdminDevicesUI();
@@ -2875,16 +2873,6 @@
       el.smartwatchFloat.classList.add('hidden');
     });
 
-    el.btnAdminGoogleSignin?.addEventListener('click', async () => {
-      const fb = window.BioFirebaseSync;
-      if (!fb) return;
-      try {
-        await fb.signInWithGoogle();
-      } catch {
-        // user cancelled popup
-      }
-    });
-
     el.btnSyncPopClose?.addEventListener('click', () => {
       el.syncPopover?.classList.add('hidden');
     });
@@ -2904,11 +2892,45 @@
       });
     });
 
-    el.btnSyncSignout?.addEventListener('click', async () => {
-      el.syncPopover?.classList.add('hidden');
-      await window.BioFirebaseSync?.signOut().catch(() => {});
+    el.btnSyncReconnect?.addEventListener('click', async () => {
+      const fb = window.BioFirebaseSync;
+      if (!fb) return;
+      syncConnectionStatus = 'connecting';
+      renderSyncStatusHud();
+      await fb.startSync().catch(() => {});
       renderSyncStatusHud();
       renderAdminDevicesUI();
+    });
+
+    el.btnAdminClearDb?.addEventListener('click', async () => {
+      const btn = el.btnAdminClearDb;
+      if (!btn) return;
+      if (btn.dataset.armed !== '1') {
+        btn.dataset.armed = '1';
+        btn.textContent = 'Confirm Wipe?';
+        if (clearDbConfirmTimer) window.clearTimeout(clearDbConfirmTimer);
+        clearDbConfirmTimer = window.setTimeout(() => {
+          btn.dataset.armed = '0';
+          btn.textContent = 'Clear DB';
+        }, 4000);
+        return;
+      }
+      if (clearDbConfirmTimer) window.clearTimeout(clearDbConfirmTimer);
+      btn.dataset.armed = '0';
+      btn.disabled = true;
+      btn.textContent = 'Clearing...';
+      try {
+        localTabDevicesMap.clear();
+        remoteDevicesList = [];
+        const count = (await window.BioFirebaseSync?.clearAllDevices()) || 0;
+        showSpeechToast(`Cleared ${count} device record(s)`);
+      } catch {
+        showSpeechToast('Could not clear cloud database');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Clear DB';
+        renderAdminDevicesUI();
+      }
     });
 
     el.tabBtnSpeak?.addEventListener('click', () => switchAdminTab('speak'));
@@ -3019,25 +3041,24 @@
 
     const fb = window.BioFirebaseSync;
     if (fb) {
-      fb.onAuthChange(async (user) => {
-        renderSyncStatusHud();
-        if (user && user.emailVerified) {
-          await fb.startSync({
-            getSnapshot: getCurrentDeviceSnapshot,
-            onRemoteCommand: applyIncomingRemoteCommand,
-            onDevicesList: (list) => {
-              remoteDevicesList = list;
-              renderAdminDevicesUI();
-            },
-            onSelfNumberChanged: () => {
-              renderSyncStatusHud();
-              renderAdminDevicesUI();
-            },
-          });
-        } else {
-          remoteDevicesList = [];
+      fb.startSync({
+        getSnapshot: getCurrentDeviceSnapshot,
+        onRemoteCommand: applyIncomingRemoteCommand,
+        onDevicesList: (list) => {
+          remoteDevicesList = list;
           renderAdminDevicesUI();
-        }
+        },
+        onSelfNumberChanged: () => {
+          renderSyncStatusHud();
+          renderAdminDevicesUI();
+        },
+        onSyncStatus: (status) => {
+          syncConnectionStatus = status;
+          renderSyncStatusHud();
+        },
+      }).catch(() => {
+        syncConnectionStatus = 'offline';
+        renderSyncStatusHud();
       });
     }
 
@@ -3046,6 +3067,7 @@
         type: 'presence',
         device: { ...getCurrentDeviceSnapshot(), status: 'offline' },
       });
+      window.BioFirebaseSync?.markOffline();
     });
 
     publishLiveDeviceState(true);

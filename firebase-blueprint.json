@@ -2,7 +2,7 @@
   "entities": {
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Authorized classroom administrator record for managing devices and remote controls.",
+      "description": "Authorized classroom administrator record for privileged operations.",
       "type": "object",
       "properties": {
         "uid": {
@@ -92,7 +92,7 @@
     },
     "ClassroomDevice": {
       "title": "ClassroomDevice",
-      "description": "Active student or smart-board device regulated in real time via Firestore.",
+      "description": "Active student or smart-board device synced in real time via Firestore without requiring Google sign-in.",
       "type": "object",
       "properties": {
         "deviceId": {
@@ -245,7 +245,7 @@
       "schema": {
         "$ref": "#/entities/ClassroomDevice"
       },
-      "description": "Classroom devices with live telemetry, screen state, and remote admin command channels."
+      "description": "Classroom devices with live telemetry, screen state, and remote command channels."
     }
   }
 }
